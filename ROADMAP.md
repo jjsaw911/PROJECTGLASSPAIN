@@ -27,6 +27,9 @@
 - [ ] vGIC: harden guest-bad-write handling (pre-M3 host SError errata)
 - [ ] Conformance harness: trace GICv3 register behavior under QEMU
       (`-M virt,gic-version=3`) as reference; replay against vGIC logic
+      — stage 1 DONE 2026-07-08 (tools/vgic-conformance: bare-metal guest +
+      committed reference trace, incl. spurious-0x3FF and RPR semantics);
+      stage 2 (host-side replay into hv_vgic.c handlers) still open
 - [ ] vTPM: TPM 2.0 CRB interface backed by ms-tpm-20-ref (Win11 requirement)
 
 ## Phase 2 — Hardware in hand (M1 Mac available ✓ — this PC is the debug host)
