@@ -1,0 +1,110 @@
+From 7844aafe8e743f3b31a803cd04ec715748104316 Mon Sep 17 00:00:00 2001
+From: jjsaw911 <67763726+jjsaw911@users.noreply.github.com>
+Date: Wed, 8 Jul 2026 15:25:27 -0500
+Subject: [PATCH 6/6] hv_vgic: fix GICR_ISENABLER0/ICENABLER0 write semantics
+
+The redistributor enable-register write paths had two bugs:
+
+1. They loaded and stored gicr_isactiver0/gicr_icactiver0 - the ACTIVE
+   state registers - so enabling or disabling an interrupt corrupted
+   active state instead of updating the enable mask (the variables were
+   named *_enabler; the wrong fields were fetched).
+
+2. ISENABLER0 additionally stored the raw written value into
+   gicr_isenabler0, giving plain-store semantics: a guest writing 0
+   (an architectural no-op) disabled every SGI and PPI.
+
+Use set-bits/clear-bits semantics on the enable images and leave the
+active state registers alone.
+---
+ src/hv_vgic.c | 47 +++++++++++++++++++++--------------------------
+ 1 file changed, 21 insertions(+), 26 deletions(-)
+
+diff --git a/src/hv_vgic.c b/src/hv_vgic.c
+index 9145ee9..8923a07 100644
+--- a/src/hv_vgic.c
++++ b/src/hv_vgic.c
+@@ -1076,59 +1076,54 @@ static bool handle_vgic_redist_access(struct exc_info *ctx, u64 addr, u64 *val,
+             case GIC_REDIST_ISENABLER0:
+                 // u32 value_is_enabler, value_ic_enabler, current_val;
+                 // u32 irq_num;
+-                value_is_enabler = redistributors[cpu_num].sgi_region.gicr_isactiver0;
+-                value_ic_enabler = redistributors[cpu_num].sgi_region.gicr_icactiver0;
+-                current_val = *val;
+-
+                 //
+-                // if 1 is written to the bits in these registers, they need to read 1 in GICR_ICENABLER0 as well.
+-                // also this is banked for the first 8 processor cores - so changes must reflect across all of them.
+-                //
+-                // There has to be a way more efficient way of doing this...
++                // Set-bits semantics: writing 1 enables that interrupt,
++                // writing 0 is a no-op (disabling goes through ICENABLER0).
++                // Both ISENABLER0 and ICENABLER0 read back as the enable
++                // mask, so keep the two register images in sync. The active
++                // state registers are not involved here.
+                 //
++                value_is_enabler = redistributors[cpu_num].sgi_region.gicr_isenabler0;
++                value_ic_enabler = redistributors[cpu_num].sgi_region.gicr_icenabler0;
++                current_val = *val;
+ 
+                 for(u32 i = 0; i < 32; i++) {
+                     if( ( (current_val & BIT(i)) != 0 ) && ( ( value_is_enabler & BIT(i) ) == 0) ) {
+                         value_is_enabler |= BIT(i);
+-                        value_ic_enabler |= BIT(i);      
++                        value_ic_enabler |= BIT(i);
+                         irq_num = i;
+                         //
+                         // TODO: do the AIC operation associated with this.
+-                        //        
++                        //
+                     }
+                 }
+-                redistributors[cpu_num].sgi_region.gicr_isactiver0 = value_is_enabler;
+-                redistributors[cpu_num].sgi_region.gicr_icactiver0 = value_ic_enabler;
+-                //TODO: should we also write to gicr_isenabler0?
+-                redistributors[cpu_num].sgi_region.gicr_isenabler0 = *val;
++                redistributors[cpu_num].sgi_region.gicr_isenabler0 = value_is_enabler;
++                redistributors[cpu_num].sgi_region.gicr_icenabler0 = value_ic_enabler;
+                 register_handled = true;
+                 break;
+             case GIC_REDIST_ICENABLER0:
+                 // u32 value_is_enabler, value_ic_enabler, current_val;
+                 // u32 irq_num;
+-                value_is_enabler = redistributors[cpu_num].sgi_region.gicr_isactiver0;
+-                value_ic_enabler = redistributors[cpu_num].sgi_region.gicr_icactiver0;
+-                current_val = *val;
+-
+                 //
+-                // if 1 is written to the bits in these registers, they need to read 1 in GICD_ICENABLER[0:31] as well.
+-                // also this is banked for the first 8 processor cores - so changes must reflect across all of them.
+-                //
+-                // There has to be a way more efficient way of doing this...
++                // Clear-bits semantics: writing 1 disables that interrupt,
++                // writing 0 is a no-op. Mirrors into ISENABLER0's image.
+                 //
++                value_is_enabler = redistributors[cpu_num].sgi_region.gicr_isenabler0;
++                value_ic_enabler = redistributors[cpu_num].sgi_region.gicr_icenabler0;
++                current_val = *val;
+ 
+                 for(u32 i = 0; i < 32; i++) {
+                     if( ( (current_val & BIT(i)) != 0 ) && ( ( value_is_enabler & BIT(i) ) != 0) ) {
+                         value_is_enabler &= ~BIT(i);
+-                        value_ic_enabler &= ~BIT(i);      
++                        value_ic_enabler &= ~BIT(i);
+                         irq_num = i;
+                         //
+                         // TODO: do the AIC operation associated with this.
+-                        //        
++                        //
+                     }
+                 }
+-                redistributors[cpu_num].sgi_region.gicr_isactiver0 = value_is_enabler;
+-                redistributors[cpu_num].sgi_region.gicr_icactiver0 = value_ic_enabler;
++                redistributors[cpu_num].sgi_region.gicr_isenabler0 = value_is_enabler;
++                redistributors[cpu_num].sgi_region.gicr_icenabler0 = value_ic_enabler;
+                 register_handled = true;
+                 break;
+             case GIC_REDIST_ISPENDR0:
+-- 
+2.50.1 (Apple Git-155)
+

@@ -1,0 +1,49 @@
+From de22ecae5e506f4fca05359ef9f0a82315ba8151 Mon Sep 17 00:00:00 2001
+From: jjsaw911 <67763726+jjsaw911@users.noreply.github.com>
+Date: Wed, 8 Jul 2026 15:24:53 -0500
+Subject: [PATCH 5/6] hv_vgic: complete the GICR_WAKER wake handshake
+
+GICR_WAKER writes stored the raw guest value, but ChildrenAsleep
+(bit 2) is read-only status the redistributor is supposed to update in
+response to ProcessorSleep (bit 1) changing. Since the stored reset
+value has ChildrenAsleep set and nothing ever cleared it, a
+spec-following GIC driver's wake handshake (clear ProcessorSleep, then
+poll until ChildrenAsleep reads 0 - what Linux's gic_enable_redist and
+the Windows HAL both do) spins forever. Derive both bits from the
+written ProcessorSleep value instead; the emulated redistributor
+quiesces instantly so the transition can be reflected in the same
+write.
+---
+ src/hv_vgic.c | 16 +++++++++++++++-
+ 1 file changed, 15 insertions(+), 1 deletion(-)
+
+diff --git a/src/hv_vgic.c b/src/hv_vgic.c
+index eeb1d46..9145ee9 100644
+--- a/src/hv_vgic.c
++++ b/src/hv_vgic.c
+@@ -992,7 +992,21 @@ static bool handle_vgic_redist_access(struct exc_info *ctx, u64 addr, u64 *val,
+                 register_handled = true;
+                 break;
+             case GIC_REDIST_WAKER:
+-                redistributors[cpu_num].rd_region.gicr_wake_reg = *val;
++                //
++                // ProcessorSleep (bit 1) is the only guest-writable bit;
++                // ChildrenAsleep (bit 2) is read-only status that follows it.
++                // The emulated redistributor quiesces instantly, so reflect
++                // the transition in the same write. Storing the raw value
++                // would leave ChildrenAsleep set forever and the guest's
++                // wake handshake (poll until ChildrenAsleep == 0) never
++                // terminates.
++                //
++                if((*val & BIT(1)) != 0) {
++                    redistributors[cpu_num].rd_region.gicr_wake_reg = (BIT(2) | BIT(1));
++                }
++                else {
++                    redistributors[cpu_num].rd_region.gicr_wake_reg = 0;
++                }
+                 register_handled = true;
+                 break;
+             case GIC_REDIST_PARTIDR:
+-- 
+2.50.1 (Apple Git-155)
+

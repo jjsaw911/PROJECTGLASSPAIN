@@ -31,9 +31,13 @@
       GICR_WAKER handshake never completes (boot-hang candidate!),
       ISENABLER0 write clobbers enables and corrupts active state.
       Grow coverage: SMP/IROUTER, BPR grouping, EOImode=1, LPI stubs
-- [ ] Fix conformance failures upstream: WAKER handshake (#6) first, then
-      ISENABLER set-bits semantics (#7), redist pending/active linkage (#9),
-      GICR ID registers (#10); re-run replay after each
+- [x] Fix conformance failures (2026-07-08): patches/0004 (do_iar1 spurious,
+      #8), 0005 (WAKER handshake, #6 — the boot-hang candidate), 0006
+      (ISENABLER semantics + active-state corruption, #7). Replay: 9 → 4
+      failures; all compile-verified for target
+- [ ] Remaining conformance failures (need design discussion with NTASP):
+      redist pending/active MMIO linkage to LR state (#9), GICR ID
+      registers (#10)
 - [ ] vTPM: TPM 2.0 CRB interface backed by ms-tpm-20-ref (Win11 requirement)
 
 ## Phase 2 — Hardware in hand (M1 Mac available ✓ — this PC is the debug host)

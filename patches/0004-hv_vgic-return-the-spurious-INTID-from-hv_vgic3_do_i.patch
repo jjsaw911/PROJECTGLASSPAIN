@@ -1,0 +1,34 @@
+From 9c025aa31ad19caa47e163b6490c452363923518 Mon Sep 17 00:00:00 2001
+From: jjsaw911 <67763726+jjsaw911@users.noreply.github.com>
+Date: Wed, 8 Jul 2026 15:24:29 -0500
+Subject: [PATCH 4/6] hv_vgic: return the spurious INTID from hv_vgic3_do_iar1
+ when nothing is pending
+
+found_lr was a u8 initialized to -1 (i.e. 255), so the found_lr != -1
+check compared 255 against -1 and was always true. With no pending
+interrupt in any list register the function read LR 255 (out of range,
+undefined result) and returned a bogus INTID instead of 1023. Make
+found_lr an int so the empty case falls through to the spurious return,
+and drop the unused 'found' flag.
+---
+ src/hv_vgic.c | 3 +--
+ 1 file changed, 1 insertion(+), 2 deletions(-)
+
+diff --git a/src/hv_vgic.c b/src/hv_vgic.c
+index 4354bc3..eeb1d46 100644
+--- a/src/hv_vgic.c
++++ b/src/hv_vgic.c
+@@ -1802,9 +1802,8 @@ void hv_vgic3_inject_irq(u32 vintid, u8 priority, bool active, bool pending, boo
+ }
+ 
+ int hv_vgic3_do_iar1(void){
+-    bool found = false;
+     u8 found_priority = 0xff;
+-    u8 found_lr = -1; 
++    int found_lr = -1;
+     for(int lr = 0; lr < 8; lr++){
+         u64 lr_val = hv_vgic3_read_lr(lr);
+         if(lr_val & ICH_LR_STATE_PENDING){
+-- 
+2.50.1 (Apple Git-155)
+
