@@ -1,0 +1,808 @@
+From b4153f8218edb15d325154878a1c7d33ef44b23b Mon Sep 17 00:00:00 2001
+From: jjsaw911 <joseph.sawyer@outlook.com>
+Date: Wed, 8 Jul 2026 17:16:39 -0500
+Subject: [PATCH 3/4] T600XFamilyPkg: add j316s (MacBook Pro 16-inch 2021)
+ device tree
+
+t6000.dtsi assembles the single-die SoC from the existing t600x dtsi set
+(structure mirrors t6002.dtsi); t6000-j316s.dts + t600x-j314-j316.dtsi
+come from the Asahi Linux tree, trimmed the same way as t6002-j375d.dts:
+display/DCP, audio, AOP, ISP, hwmon and ATC PHY references removed to
+match the nodes this repo's dtsi set carries. Compiles standalone:
+
+  clang -E -nostdinc -I. -undef -x assembler-with-cpp t6000-j316s.dts | dtc -I dts -O dtb
+
+dt-bindings headers the sources use are vendored under dt-bindings/ so
+the directory is self-contained.
+---
+ .../DeviceTree/dt-bindings/gpio/gpio.h        |  45 +++
+ .../interrupt-controller/apple-aic.h          |  17 +
+ .../dt-bindings/interrupt-controller/irq.h    |  20 ++
+ .../DeviceTree/dt-bindings/leds/common.h      | 114 +++++++
+ .../DeviceTree/dt-bindings/pinctrl/apple.h    |  13 +
+ .../DeviceTree/dt-bindings/spmi/spmi.h        |  10 +
+ .../T600XFamilyPkg/DeviceTree/multi-die-cpp.h |  22 ++
+ .../T600XFamilyPkg/DeviceTree/spi1-nvram.dtsi |  37 +++
+ .../T600XFamilyPkg/DeviceTree/t6000-j316s.dts |  29 ++
+ .../T600XFamilyPkg/DeviceTree/t6000.dtsi      |  82 +++++
+ .../DeviceTree/t600x-j314-j316.dtsi           | 309 ++++++++++++++++++
+ 11 files changed, 698 insertions(+)
+ create mode 100644 Silicon/Apple/T600XFamilyPkg/DeviceTree/dt-bindings/gpio/gpio.h
+ create mode 100644 Silicon/Apple/T600XFamilyPkg/DeviceTree/dt-bindings/interrupt-controller/apple-aic.h
+ create mode 100644 Silicon/Apple/T600XFamilyPkg/DeviceTree/dt-bindings/interrupt-controller/irq.h
+ create mode 100644 Silicon/Apple/T600XFamilyPkg/DeviceTree/dt-bindings/leds/common.h
+ create mode 100644 Silicon/Apple/T600XFamilyPkg/DeviceTree/dt-bindings/pinctrl/apple.h
+ create mode 100644 Silicon/Apple/T600XFamilyPkg/DeviceTree/dt-bindings/spmi/spmi.h
+ create mode 100644 Silicon/Apple/T600XFamilyPkg/DeviceTree/multi-die-cpp.h
+ create mode 100644 Silicon/Apple/T600XFamilyPkg/DeviceTree/spi1-nvram.dtsi
+ create mode 100644 Silicon/Apple/T600XFamilyPkg/DeviceTree/t6000-j316s.dts
+ create mode 100644 Silicon/Apple/T600XFamilyPkg/DeviceTree/t6000.dtsi
+ create mode 100644 Silicon/Apple/T600XFamilyPkg/DeviceTree/t600x-j314-j316.dtsi
+
+diff --git a/Silicon/Apple/T600XFamilyPkg/DeviceTree/dt-bindings/gpio/gpio.h b/Silicon/Apple/T600XFamilyPkg/DeviceTree/dt-bindings/gpio/gpio.h
+new file mode 100644
+index 0000000..b5d5312
+--- /dev/null
++++ b/Silicon/Apple/T600XFamilyPkg/DeviceTree/dt-bindings/gpio/gpio.h
+@@ -0,0 +1,45 @@
++/* SPDX-License-Identifier: (GPL-2.0 OR BSD-2-Clause) */
++/*
++ * This header provides constants for most GPIO bindings.
++ *
++ * Most GPIO bindings include a flags cell as part of the GPIO specifier.
++ * In most cases, the format of the flags cell uses the standard values
++ * defined in this header.
++ */
++
++#ifndef _DT_BINDINGS_GPIO_GPIO_H
++#define _DT_BINDINGS_GPIO_GPIO_H
++
++/* Bit 0 express polarity */
++#define GPIO_ACTIVE_HIGH 0
++#define GPIO_ACTIVE_LOW 1
++
++/* Bit 1 express single-endedness */
++#define GPIO_PUSH_PULL 0
++#define GPIO_SINGLE_ENDED 2
++
++/* Bit 2 express Open drain or open source */
++#define GPIO_LINE_OPEN_SOURCE 0
++#define GPIO_LINE_OPEN_DRAIN 4
++
++/*
++ * Open Drain/Collector is the combination of single-ended open drain interface.
++ * Open Source/Emitter is the combination of single-ended open source interface.
++ */
++#define GPIO_OPEN_DRAIN (GPIO_SINGLE_ENDED | GPIO_LINE_OPEN_DRAIN)
++#define GPIO_OPEN_SOURCE (GPIO_SINGLE_ENDED | GPIO_LINE_OPEN_SOURCE)
++
++/* Bit 3 express GPIO suspend/resume and reset persistence */
++#define GPIO_PERSISTENT 0
++#define GPIO_TRANSITORY 8
++
++/* Bit 4 express pull up */
++#define GPIO_PULL_UP 16
++
++/* Bit 5 express pull down */
++#define GPIO_PULL_DOWN 32
++
++/* Bit 6 express pull disable */
++#define GPIO_PULL_DISABLE 64
++
++#endif
+diff --git a/Silicon/Apple/T600XFamilyPkg/DeviceTree/dt-bindings/interrupt-controller/apple-aic.h b/Silicon/Apple/T600XFamilyPkg/DeviceTree/dt-bindings/interrupt-controller/apple-aic.h
+new file mode 100644
+index 0000000..bf3aac0
+--- /dev/null
++++ b/Silicon/Apple/T600XFamilyPkg/DeviceTree/dt-bindings/interrupt-controller/apple-aic.h
+@@ -0,0 +1,17 @@
++/* SPDX-License-Identifier: GPL-2.0+ OR MIT */
++#ifndef _DT_BINDINGS_INTERRUPT_CONTROLLER_APPLE_AIC_H
++#define _DT_BINDINGS_INTERRUPT_CONTROLLER_APPLE_AIC_H
++
++#include <dt-bindings/interrupt-controller/irq.h>
++
++#define AIC_IRQ	0
++#define AIC_FIQ	1
++
++#define AIC_TMR_HV_PHYS		0
++#define AIC_TMR_HV_VIRT		1
++#define AIC_TMR_GUEST_PHYS	2
++#define AIC_TMR_GUEST_VIRT	3
++#define AIC_CPU_PMU_E		4
++#define AIC_CPU_PMU_P		5
++
++#endif
+diff --git a/Silicon/Apple/T600XFamilyPkg/DeviceTree/dt-bindings/interrupt-controller/irq.h b/Silicon/Apple/T600XFamilyPkg/DeviceTree/dt-bindings/interrupt-controller/irq.h
+new file mode 100644
+index 0000000..9e3d183
+--- /dev/null
++++ b/Silicon/Apple/T600XFamilyPkg/DeviceTree/dt-bindings/interrupt-controller/irq.h
+@@ -0,0 +1,20 @@
++/* SPDX-License-Identifier: GPL-2.0 OR MIT */
++/*
++ * This header provides constants for most IRQ bindings.
++ *
++ * Most IRQ bindings include a flags cell as part of the IRQ specifier.
++ * In most cases, the format of the flags cell uses the standard values
++ * defined in this header.
++ */
++
++#ifndef _DT_BINDINGS_INTERRUPT_CONTROLLER_IRQ_H
++#define _DT_BINDINGS_INTERRUPT_CONTROLLER_IRQ_H
++
++#define IRQ_TYPE_NONE		0
++#define IRQ_TYPE_EDGE_RISING	1
++#define IRQ_TYPE_EDGE_FALLING	2
++#define IRQ_TYPE_EDGE_BOTH	(IRQ_TYPE_EDGE_FALLING | IRQ_TYPE_EDGE_RISING)
++#define IRQ_TYPE_LEVEL_HIGH	4
++#define IRQ_TYPE_LEVEL_LOW	8
++
++#endif
+diff --git a/Silicon/Apple/T600XFamilyPkg/DeviceTree/dt-bindings/leds/common.h b/Silicon/Apple/T600XFamilyPkg/DeviceTree/dt-bindings/leds/common.h
+new file mode 100644
+index 0000000..4f017be
+--- /dev/null
++++ b/Silicon/Apple/T600XFamilyPkg/DeviceTree/dt-bindings/leds/common.h
+@@ -0,0 +1,114 @@
++/* SPDX-License-Identifier: GPL-2.0 */
++/*
++ * This header provides macros for the common LEDs device tree bindings.
++ *
++ * Copyright (C) 2015, Samsung Electronics Co., Ltd.
++ * Author: Jacek Anaszewski <j.anaszewski@samsung.com>
++ *
++ * Copyright (C) 2019 Jacek Anaszewski <jacek.anaszewski@gmail.com>
++ * Copyright (C) 2020 Pavel Machek <pavel@ucw.cz>
++ */
++
++#ifndef __DT_BINDINGS_LEDS_H
++#define __DT_BINDINGS_LEDS_H
++
++/* External trigger type */
++#define LEDS_TRIG_TYPE_EDGE	0
++#define LEDS_TRIG_TYPE_LEVEL	1
++
++/* Boost modes */
++#define LEDS_BOOST_OFF		0
++#define LEDS_BOOST_ADAPTIVE	1
++#define LEDS_BOOST_FIXED	2
++
++/* Standard LED colors */
++#define LED_COLOR_ID_WHITE	0
++#define LED_COLOR_ID_RED	1
++#define LED_COLOR_ID_GREEN	2
++#define LED_COLOR_ID_BLUE	3
++#define LED_COLOR_ID_AMBER	4
++#define LED_COLOR_ID_VIOLET	5
++#define LED_COLOR_ID_YELLOW	6
++#define LED_COLOR_ID_IR		7
++#define LED_COLOR_ID_MULTI	8	/* For multicolor LEDs */
++#define LED_COLOR_ID_RGB	9	/* For multicolor LEDs that can do arbitrary color,
++					   so this would include RGBW and similar */
++#define LED_COLOR_ID_PURPLE	10
++#define LED_COLOR_ID_ORANGE	11
++#define LED_COLOR_ID_PINK	12
++#define LED_COLOR_ID_CYAN	13
++#define LED_COLOR_ID_LIME	14
++#define LED_COLOR_ID_MAX	15
++
++/* Standard LED functions */
++/* Keyboard LEDs, usually it would be input4::capslock etc. */
++/*   Obsolete equivalent: "shift-key-light" */
++#define LED_FUNCTION_CAPSLOCK "capslock"
++#define LED_FUNCTION_SCROLLLOCK "scrolllock"
++#define LED_FUNCTION_NUMLOCK "numlock"
++#define LED_FUNCTION_FNLOCK "fnlock"
++/*   Obsolete equivalents: "tpacpi::thinklight" (IBM/Lenovo Thinkpads),
++     "lp5523:kb{1,2,3,4,5,6}" (Nokia N900) */
++#define LED_FUNCTION_KBD_BACKLIGHT "kbd_backlight"
++
++/* System LEDs, usually found on system body.
++   platform::mute (etc) is sometimes seen, :mute would be better */
++#define LED_FUNCTION_POWER "power"
++#define LED_FUNCTION_DISK "disk"
++
++/*   Obsolete: "platform:*:charging" (allwinner sun50i) */
++#define LED_FUNCTION_CHARGING "charging"
++/*   Used RGB notification LEDs common on phones.
++     Obsolete equivalents: "status-led:{red,green,blue}" (Motorola Droid 4),
++     "lp5523:{r,g,b}" (Nokia N900) */
++#define LED_FUNCTION_STATUS "status"
++
++#define LED_FUNCTION_MICMUTE "micmute"
++#define LED_FUNCTION_MUTE "mute"
++
++/* Used for player LEDs as found on game controllers from e.g. Nintendo, Sony. */
++#define LED_FUNCTION_PLAYER1 "player-1"
++#define LED_FUNCTION_PLAYER2 "player-2"
++#define LED_FUNCTION_PLAYER3 "player-3"
++#define LED_FUNCTION_PLAYER4 "player-4"
++#define LED_FUNCTION_PLAYER5 "player-5"
++
++/* Miscelleaus functions. Use functions above if you can. */
++#define LED_FUNCTION_ACTIVITY "activity"
++#define LED_FUNCTION_ALARM "alarm"
++#define LED_FUNCTION_BACKLIGHT "backlight"
++#define LED_FUNCTION_BLUETOOTH "bluetooth"
++#define LED_FUNCTION_BOOT "boot"
++#define LED_FUNCTION_CPU "cpu"
++#define LED_FUNCTION_DEBUG "debug"
++#define LED_FUNCTION_DISK_ACTIVITY "disk-activity"
++#define LED_FUNCTION_DISK_ERR "disk-err"
++#define LED_FUNCTION_DISK_READ "disk-read"
++#define LED_FUNCTION_DISK_WRITE "disk-write"
++#define LED_FUNCTION_FAULT "fault"
++#define LED_FUNCTION_FLASH "flash"
++#define LED_FUNCTION_HEARTBEAT "heartbeat"
++#define LED_FUNCTION_INDICATOR "indicator"
++#define LED_FUNCTION_LAN "lan"
++#define LED_FUNCTION_MAIL "mail"
++#define LED_FUNCTION_MOBILE "mobile"
++#define LED_FUNCTION_MTD "mtd"
++#define LED_FUNCTION_PANIC "panic"
++#define LED_FUNCTION_PROGRAMMING "programming"
++#define LED_FUNCTION_RX "rx"
++#define LED_FUNCTION_SD "sd"
++#define LED_FUNCTION_SPEED_LAN "speed-lan"
++#define LED_FUNCTION_SPEED_WAN "speed-wan"
++#define LED_FUNCTION_STANDBY "standby"
++#define LED_FUNCTION_TORCH "torch"
++#define LED_FUNCTION_TX "tx"
++#define LED_FUNCTION_USB "usb"
++#define LED_FUNCTION_WAN "wan"
++#define LED_FUNCTION_WAN_ONLINE "wan-online"
++#define LED_FUNCTION_WLAN "wlan"
++#define LED_FUNCTION_WLAN_2GHZ "wlan-2ghz"
++#define LED_FUNCTION_WLAN_5GHZ "wlan-5ghz"
++#define LED_FUNCTION_WLAN_6GHZ "wlan-6ghz"
++#define LED_FUNCTION_WPS "wps"
++
++#endif /* __DT_BINDINGS_LEDS_H */
+diff --git a/Silicon/Apple/T600XFamilyPkg/DeviceTree/dt-bindings/pinctrl/apple.h b/Silicon/Apple/T600XFamilyPkg/DeviceTree/dt-bindings/pinctrl/apple.h
+new file mode 100644
+index 0000000..ea0a6f4
+--- /dev/null
++++ b/Silicon/Apple/T600XFamilyPkg/DeviceTree/dt-bindings/pinctrl/apple.h
+@@ -0,0 +1,13 @@
++/* SPDX-License-Identifier: GPL-2.0+ OR MIT */
++/*
++ * This header provides constants for Apple pinctrl bindings.
++ */
++
++#ifndef _DT_BINDINGS_PINCTRL_APPLE_H
++#define _DT_BINDINGS_PINCTRL_APPLE_H
++
++#define APPLE_PINMUX(pin, func) ((pin) | ((func) << 16))
++#define APPLE_PIN(pinmux) ((pinmux) & 0xffff)
++#define APPLE_FUNC(pinmux) ((pinmux) >> 16)
++
++#endif /* _DT_BINDINGS_PINCTRL_APPLE_H */
+diff --git a/Silicon/Apple/T600XFamilyPkg/DeviceTree/dt-bindings/spmi/spmi.h b/Silicon/Apple/T600XFamilyPkg/DeviceTree/dt-bindings/spmi/spmi.h
+new file mode 100644
+index 0000000..ad4a434
+--- /dev/null
++++ b/Silicon/Apple/T600XFamilyPkg/DeviceTree/dt-bindings/spmi/spmi.h
+@@ -0,0 +1,10 @@
++/* SPDX-License-Identifier: GPL-2.0-only */
++/* Copyright (c) 2013, The Linux Foundation. All rights reserved.
++ */
++#ifndef __DT_BINDINGS_SPMI_H
++#define __DT_BINDINGS_SPMI_H
++
++#define SPMI_USID	0
++#define SPMI_GSID	1
++
++#endif
+diff --git a/Silicon/Apple/T600XFamilyPkg/DeviceTree/multi-die-cpp.h b/Silicon/Apple/T600XFamilyPkg/DeviceTree/multi-die-cpp.h
+new file mode 100644
+index 0000000..39e8953
+--- /dev/null
++++ b/Silicon/Apple/T600XFamilyPkg/DeviceTree/multi-die-cpp.h
+@@ -0,0 +1,22 @@
++/* SPDX-License-Identifier: GPL-2.0+ OR MIT
++ *
++ * C preprocessor macros for t600x multi die support.
++ */
++
++#ifndef __DTS_APPLE_MULTI_DIE_CPP_H
++#define __DTS_APPLE_MULTI_DIE_CPP_H
++
++#ifndef __stringify
++#define __stringify_1(x...)     #x
++#define __stringify(x...)       __stringify_1(x)
++#endif
++
++#ifndef __concat
++#define __concat_1(x, y...)     x ## y
++#define __concat(x, y...)       __concat_1(x, y)
++#endif
++
++#define DIE_NODE(a) __concat(a, DIE)
++#define DIE_LABEL(a) __stringify(__concat(a, DIE))
++
++#endif /* !__DTS_APPLE_MULTI_DIE_CPP_H */
+diff --git a/Silicon/Apple/T600XFamilyPkg/DeviceTree/spi1-nvram.dtsi b/Silicon/Apple/T600XFamilyPkg/DeviceTree/spi1-nvram.dtsi
+new file mode 100644
+index 0000000..9740fbf
+--- /dev/null
++++ b/Silicon/Apple/T600XFamilyPkg/DeviceTree/spi1-nvram.dtsi
+@@ -0,0 +1,37 @@
++// SPDX-License-Identifier: GPL-2.0+ OR MIT
++//
++// Devicetree include for common spi-nor nvram flash.
++//
++// Apple uses a consistent configiguration for the nvram on all known M1* and
++// M2* devices.
++//
++// Copyright The Asahi Linux Contributors
++
++/ {
++	aliases {
++		nvram = &nvram;
++	};
++};
++
++&spi1 {
++	status = "okay";
++
++	flash@0 {
++		compatible = "jedec,spi-nor";
++		reg = <0x0>;
++		spi-max-frequency = <25000000>;
++
++		partitions {
++			compatible = "fixed-partitions";
++			#address-cells = <1>;
++			#size-cells = <1>;
++
++			nvram: partition@700000 {
++				label = "nvram";
++				/* To be filled by the loader */
++				reg = <0x0 0x0>;
++				status = "disabled";
++			};
++		};
++	};
++};
+diff --git a/Silicon/Apple/T600XFamilyPkg/DeviceTree/t6000-j316s.dts b/Silicon/Apple/T600XFamilyPkg/DeviceTree/t6000-j316s.dts
+new file mode 100644
+index 0000000..11f5138
+--- /dev/null
++++ b/Silicon/Apple/T600XFamilyPkg/DeviceTree/t6000-j316s.dts
+@@ -0,0 +1,29 @@
++// SPDX-License-Identifier: GPL-2.0+ OR MIT
++/*
++ * MacBook Pro (16-inch, M1 Pro, 2021)
++ *
++ * target-type: J316s
++ *
++ * Copyright The Asahi Linux Contributors
++ */
++
++/dts-v1/;
++
++#include "t6000.dtsi"
++#include "t600x-j314-j316.dtsi"
++
++/ {
++	compatible = "apple,j316s", "apple,t6000", "apple,arm-platform";
++	model = "Apple MacBook Pro (16-inch, M1 Pro, 2021)";
++};
++
++&wifi0 {
++	brcm,board-type = "apple,madagascar";
++};
++
++&bluetooth0 {
++	brcm,board-type = "apple,madagascar";
++};
++
++
++
+diff --git a/Silicon/Apple/T600XFamilyPkg/DeviceTree/t6000.dtsi b/Silicon/Apple/T600XFamilyPkg/DeviceTree/t6000.dtsi
+new file mode 100644
+index 0000000..aca53ef
+--- /dev/null
++++ b/Silicon/Apple/T600XFamilyPkg/DeviceTree/t6000.dtsi
+@@ -0,0 +1,82 @@
++// SPDX-License-Identifier: GPL-2.0+ OR MIT
++/*
++ * Apple T6000 "M1 Pro" SoC
++ *
++ * Other names: H13J, "Jade Chop"
++ *
++ * Single-die cut-down variant of the T6001/T6002. Structure follows
++ * t6002.dtsi in this directory (die0 only, no die1).
++ *
++ * Copyright The Asahi Linux Contributors
++ */
++
++#include <dt-bindings/gpio/gpio.h>
++#include <dt-bindings/interrupt-controller/apple-aic.h>
++#include <dt-bindings/interrupt-controller/irq.h>
++#include <dt-bindings/pinctrl/apple.h>
++#include <dt-bindings/spmi/spmi.h>
++
++#include "multi-die-cpp.h"
++
++#include "t600x-common.dtsi"
++
++/ {
++	compatible = "apple,t6000", "apple,arm-platform";
++
++	#address-cells = <2>;
++	#size-cells = <2>;
++
++	soc {
++		compatible = "simple-bus";
++		#address-cells = <2>;
++		#size-cells = <2>;
++
++		ranges;
++		nonposted-mmio;
++
++		die0 {
++			compatible = "simple-bus";
++			#address-cells = <2>;
++			#size-cells = <2>;
++			ranges;
++			nonposted-mmio;
++
++			// filled via templated includes at the end of the file
++		};
++	};
++};
++
++#define DIE
++#define DIE_NO 0
++
++&{/soc/die0} {
++	#include "t600x-die0.dtsi"
++	#include "t600x-dieX.dtsi"
++	#include "t600x-nvme.dtsi"
++};
++
++#include "t600x-pmgr.dtsi"
++#include "t600x-gpio-pins.dtsi"
++
++#undef DIE
++#undef DIE_NO
++
++&cpufreq_hw {
++	reg = <0x2 0x10e20000 0 0x1000>,
++		<0x2 0x11e20000 0 0x1000>,
++		<0x2 0x12e20000 0 0x1000>;
++	reg-names = "cluster0", "cluster1", "cluster2";
++};
++
++&aic {
++	affinities {
++		e-core-pmu-affinity {
++			cpus = <&cpu_e00 &cpu_e01>;
++		};
++
++		p-core-pmu-affinity {
++			cpus = <&cpu_p00 &cpu_p01 &cpu_p02 &cpu_p03
++				&cpu_p10 &cpu_p11 &cpu_p12 &cpu_p13>;
++		};
++	};
++};
+diff --git a/Silicon/Apple/T600XFamilyPkg/DeviceTree/t600x-j314-j316.dtsi b/Silicon/Apple/T600XFamilyPkg/DeviceTree/t600x-j314-j316.dtsi
+new file mode 100644
+index 0000000..1d2483b
+--- /dev/null
++++ b/Silicon/Apple/T600XFamilyPkg/DeviceTree/t600x-j314-j316.dtsi
+@@ -0,0 +1,309 @@
++// SPDX-License-Identifier: GPL-2.0+ OR MIT
++/*
++ * MacBook Pro (14/16-inch, 2021)
++ *
++ * This file contains the parts common to J314 and J316 devices with both t6000 and t6001.
++ *
++ * target-type: J314s / J314c / J316s / J316c
++ *
++ * Copyright The Asahi Linux Contributors
++ */
++
++#include <dt-bindings/leds/common.h>
++
++/ {
++	chassis-type = "laptop";
++
++	aliases {
++		bluetooth0 = &bluetooth0;
++		serial0 = &serial0;
++		wifi0 = &wifi0;
++	};
++
++	chosen {
++		#address-cells = <2>;
++		#size-cells = <2>;
++		ranges;
++
++		stdout-path = "serial0";
++
++		framebuffer0: framebuffer@0 {
++			compatible = "apple,simple-framebuffer", "simple-framebuffer";
++			reg = <0 0 0 0>; /* To be filled by loader */
++			/* Format properties will be added by loader */
++			status = "disabled";
++			power-domains = <&ps_disp0_cpu0>;
++		};
++	};
++
++	memory@10000000000 {
++		device_type = "memory";
++		reg = <0x100 0 0x2 0>; /* To be filled by loader */
++	};
++
++	};
++
++&serial0 {
++	status = "okay";
++};
++
++
++
++
++
++
++
++/* remove once m1n1 enables sio nodes after setup */
++
++
++
++
++/* USB Type C */
++&i2c0 {
++	hpm0: usb-pd@38 {
++		compatible = "apple,cd321x";
++		reg = <0x38>;
++		interrupt-parent = <&pinctrl_ap>;
++		interrupts = <174 IRQ_TYPE_LEVEL_LOW>;
++		interrupt-names = "irq";
++
++		typec0: connector {
++			compatible = "usb-c-connector";
++			label = "USB-C Left Rear";
++			power-role = "dual";
++			data-role = "dual";
++
++			ports {
++				#address-cells = <1>;
++				#size-cells = <0>;
++				port@0 {
++					reg = <0>;
++					typec0_connector_hs: endpoint {
++						remote-endpoint = <&dwc3_0_hs>;
++					};
++				};
++							};
++		};
++	};
++
++	hpm1: usb-pd@3f {
++		compatible = "apple,cd321x";
++		reg = <0x3f>;
++		interrupt-parent = <&pinctrl_ap>;
++		interrupts = <174 IRQ_TYPE_LEVEL_LOW>;
++		interrupt-names = "irq";
++
++		typec1: connector {
++			compatible = "usb-c-connector";
++			label = "USB-C Left Front";
++			power-role = "dual";
++			data-role = "dual";
++
++			ports {
++				#address-cells = <1>;
++				#size-cells = <0>;
++				port@0 {
++					reg = <0>;
++					typec1_connector_hs: endpoint {
++						remote-endpoint = <&dwc3_1_hs>;
++					};
++				};
++							};
++		};
++	};
++
++	hpm2: usb-pd@3b {
++		compatible = "apple,cd321x";
++		reg = <0x3b>;
++		interrupt-parent = <&pinctrl_ap>;
++		interrupts = <174 IRQ_TYPE_LEVEL_LOW>;
++		interrupt-names = "irq";
++
++		typec2: connector {
++			compatible = "usb-c-connector";
++			label = "USB-C Right";
++			power-role = "dual";
++			data-role = "dual";
++
++			ports {
++				#address-cells = <1>;
++				#size-cells = <0>;
++				port@0 {
++					reg = <0>;
++					typec2_connector_hs: endpoint {
++						remote-endpoint = <&dwc3_2_hs>;
++					};
++				};
++							};
++		};
++	};
++
++	/* MagSafe port */
++	hpm5: usb-pd@3a {
++		compatible = "apple,cd321x";
++		reg = <0x3a>;
++		interrupt-parent = <&pinctrl_ap>;
++		interrupts = <174 IRQ_TYPE_LEVEL_LOW>;
++		interrupt-names = "irq";
++	};
++};
++
++/* Virtual regulator representing the shared shutdown GPIO */
++
++
++
++
++&nco_clkref {
++	clock-frequency = <1068000000>;
++};
++
++#ifndef NO_SPI_TRACKPAD
++&spi3 {
++	status = "okay";
++
++	hid-transport@0 {
++		compatible = "apple,spi-hid-transport";
++		reg = <0>;
++		spi-max-frequency = <8000000>;
++		/*
++		 * Apple's ADT specifies 20us CS change delays, and the
++		 * SPI HID interface metadata specifies 45us. Using either
++		 * seems not to be reliable, but adding both works, so
++		 * best guess is they are cumulative.
++		 */
++		spi-cs-setup-delay-ns = <65000>;
++		spi-cs-hold-delay-ns = <65000>;
++		spi-cs-inactive-delay-ns = <250000>;
++		spien-gpios = <&pinctrl_ap 194 0>;
++		interrupts-extended = <&pinctrl_nub 6 IRQ_TYPE_LEVEL_LOW>;
++	};
++};
++#endif
++
++/* PCIe devices */
++&port00 {
++	/* WLAN */
++	bus-range = <1 1>;
++	pwren-gpios = <&smc_gpio 13 GPIO_ACTIVE_HIGH>;
++	wifi0: wifi@0,0 {
++		compatible = "pci14e4,4433";
++		reg = <0x10000 0x0 0x0 0x0 0x0>;
++		/* To be filled by the loader */
++		local-mac-address = [00 10 18 00 00 10];
++		apple,antenna-sku = "XX";
++	};
++
++	bluetooth0: bluetooth@0,1 {
++		compatible = "pci14e4,5f71";
++		reg = <0x10100 0x0 0x0 0x0 0x0>;
++		/* To be filled by the loader */
++		local-bd-address = [00 00 00 00 00 00];
++	};
++};
++
++&port01 {
++	/* SD card reader */
++	bus-range = <2 2>;
++	pwren-gpios = <&smc_gpio 26 GPIO_ACTIVE_HIGH>;
++	status = "okay";
++	sdhci0: mmc@0,0 {
++		compatible = "pci17a0,9755";
++		reg = <0x20000 0x0 0x0 0x0 0x0>;
++		cd-inverted;
++		wp-inverted;
++	};
++};
++
++
++&pcie0_dart_1 {
++	status = "okay";
++};
++
++/* USB controllers */
++&dwc3_0 {
++	ports {
++		#address-cells = <1>;
++		#size-cells = <0>;
++
++		port@0 {
++			reg = <0>;
++			dwc3_0_hs: endpoint {
++				remote-endpoint = <&typec0_connector_hs>;
++			};
++		};
++
++			};
++};
++
++&dwc3_1 {
++	ports {
++		#address-cells = <1>;
++		#size-cells = <0>;
++
++		port@0 {
++			reg = <0>;
++			dwc3_1_hs: endpoint {
++				remote-endpoint = <&typec1_connector_hs>;
++			};
++		};
++
++			};
++};
++
++&dwc3_2 {
++	ports {
++		#address-cells = <1>;
++		#size-cells = <0>;
++
++		port@0 {
++			reg = <0>;
++			dwc3_2_hs: endpoint {
++				remote-endpoint = <&typec2_connector_hs>;
++			};
++		};
++
++			};
++};
++
++/*
++ * ps_atc3_usb_aon power-domain is always-on to keep dwc3 working over suspend.
++ * atc3 is used exclusively for the DP-to-HDMI so do not keep this always on.
++ * On t600x it is required to keep atc DP state over suspend.
++ */
++// &ps_atc3_usb_aon {
++// 	/delete-property/ apple,always-on;
++// };
++
++/* ATC3 is used for DisplayPort -> HDMI only */
++&dwc3_3_dart_0 {
++	status = "disabled";
++};
++
++&dwc3_3_dart_1 {
++	status = "disabled";
++};
++
++&dwc3_3 {
++	status = "disabled";
++};
++
++/* Delete unused dwc3_3 to prevent dt_disable_missing_devs() from disabling
++ * atcphy3 via phandle references from a disablecd device.
++ */
++/delete-node/ &dwc3_3;
++
++/* Type-C PHYs */
++
++
++
++
++
++
++
++
++
++#include "spi1-nvram.dtsi"
++
++
++
++
+-- 
+2.50.1 (Apple Git-155)
+

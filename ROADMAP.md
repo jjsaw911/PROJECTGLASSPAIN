@@ -41,9 +41,19 @@
 - [ ] vTPM: TPM 2.0 CRB interface backed by ms-tpm-20-ref (Win11 requirement)
 
 ## Phase 2 — Hardware in hand (M1 Mac available ✓ — this PC is the debug host)
-- [ ] Prep the M1: confirm model + macOS version, free ~15GB, Asahi-style dev
-      install; bless custom m1n1_windows build (macOS stays dual-bootable)
-- [ ] Boot Project Mu firmware as guest payload; UEFI shell over serial/framebuffer
+- [x] UEFI firmware builds (2026-07-08): tools/uefi-build Docker recipe (x86_64
+      container; Mu has no macOS/ARM64 BaseTools, mono NuGet crashes under
+      Rosetta — nasm extdep provisioned by hand, cibuild scope dropped).
+      Found+fixed T600X MemoryInitPeiLib referencing T602X dec (nobody had
+      built T600X at HEAD). patches-mu/0001
+- [x] j316s platform port (2026-07-08, patches-mu/0002-0004): new
+      MacBookPro2021Pkg, T600X static MADT matching the vGIC's GIC layout
+      (8 cores, 0x50/0x51/0x5200000000), j316s device tree (Asahi-derived,
+      trimmed like j375d) → J316SMacBookPro2021_EFI.fd builds
+- [ ] Prep the M1: Asahi-style dev install (**in progress** — installer run
+      by user 2026-07-08); bless custom payload (macOS stays dual-bootable)
+- [ ] Boot Project Mu firmware as guest payload (tools/mk-payload.sh builds
+      m1n1+fd.gz+dtb image); UEFI shell over serial/framebuffer
 - [ ] Capture what Windows bootmgr/winload/HAL actually touch (proxyclient traces)
 - [ ] **Milestone: WinPE ARM64 reaches a desktop on M1**
 

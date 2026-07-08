@@ -1,0 +1,1454 @@
+From af86b7b5886c9cf6a405f9a4283185224e905765 Mon Sep 17 00:00:00 2001
+From: jjsaw911 <joseph.sawyer@outlook.com>
+Date: Wed, 8 Jul 2026 17:16:53 -0500
+Subject: [PATCH 4/4] Add MacBookPro2021Pkg (j316s/T6000, MacBook Pro 16-inch
+ 2021)
+
+Platform package for the M1 Pro/Max MacBook Pro, derived from
+MacBookProLate2020Pkg: T600XFamilyPkg silicon includes, MacBookPro18,1/2
+SMBIOS identity, 3 DWC3 controllers, j316s DSDT identity.
+
+Also drops the 'cibuild' scope from PlatformBuild.py (here and in
+MacStudio2022Pkg): it only adds the iasl/uncrustify CI extdeps, whose
+NuGet fetch crashes on non-x86 hosts running the build under emulation;
+the platform ASL compiler comes from PATH regardless.
+
+Builds: stuart_build -c Platform/MacBookPro2021Pkg/PlatformBuild.py
+TOOL_CHAIN_TAG=CLANGPDB -> J316SMacBookPro2021_EFI.fd
+---
+ .../MacBookPro2021Pkg/AcpiTables/DBG2.aslc    | 107 ++++++
+ .../MacBookPro2021Pkg/AcpiTables/DSDT.asl     | 305 +++++++++++++++++
+ .../AcpiTables/DeviceAcpiTables.inf           |  49 +++
+ .../MacBookPro2021Pkg/AcpiTables/FADT.aslc    |  98 ++++++
+ Platform/MacBookPro2021Pkg/MacBookPro2021.dsc |  73 ++++
+ Platform/MacBookPro2021Pkg/MacBookPro2021.fdf | 311 ++++++++++++++++++
+ .../MacBookPro2021Pkg/MacBookPro2021Pkg.dec   |  12 +
+ Platform/MacBookPro2021Pkg/PlatformBuild.py   | 252 ++++++++++++++
+ .../Resources/RegulatoryLogos.png             | Bin 0 -> 8806 bytes
+ Platform/MacStudio2022Pkg/PlatformBuild.py    |   5 +-
+ 10 files changed, 1211 insertions(+), 1 deletion(-)
+ create mode 100644 Platform/MacBookPro2021Pkg/AcpiTables/DBG2.aslc
+ create mode 100644 Platform/MacBookPro2021Pkg/AcpiTables/DSDT.asl
+ create mode 100644 Platform/MacBookPro2021Pkg/AcpiTables/DeviceAcpiTables.inf
+ create mode 100644 Platform/MacBookPro2021Pkg/AcpiTables/FADT.aslc
+ create mode 100644 Platform/MacBookPro2021Pkg/MacBookPro2021.dsc
+ create mode 100644 Platform/MacBookPro2021Pkg/MacBookPro2021.fdf
+ create mode 100644 Platform/MacBookPro2021Pkg/MacBookPro2021Pkg.dec
+ create mode 100644 Platform/MacBookPro2021Pkg/PlatformBuild.py
+ create mode 100644 Platform/MacBookPro2021Pkg/Resources/RegulatoryLogos.png
+
+diff --git a/Platform/MacBookPro2021Pkg/AcpiTables/DBG2.aslc b/Platform/MacBookPro2021Pkg/AcpiTables/DBG2.aslc
+new file mode 100644
+index 0000000..fbd3419
+--- /dev/null
++++ b/Platform/MacBookPro2021Pkg/AcpiTables/DBG2.aslc
+@@ -0,0 +1,107 @@
++/**
++ * Copyright (c) 2025 AppleWOA authors.
++ * 
++ * Module Name:
++ *     DBG2.aslc
++ * 
++ * Abstract:
++ *     Debug Port Table. This source file implements the DBG2 table
++ *     for the Macbook Pro (Late 2020) platform.
++ * 
++ * Environment:
++ *     UEFI firmware/runtime services.
++ * 
++ * License:
++ *     SPDX-License-Identifier: BSD-2-Clause-Patent OR MIT
++ * 
++*/
++
++#include <Library/AcpiLib.h>
++#include <Library/ArmLib.h>
++#include <Library/PcdLib.h>
++#include <IndustryStandard/Acpi.h>
++#include <IndustryStandard/DebugPort2Table.h>
++#include <Acpi/AcpiHeader.h>
++
++/**
++ * 
++ * The Macbook Pro (Late 2020) has 2 USB-C ports in the back.
++ * In addition, it has two USB-A ports on the back.
++ * 
++ * For initial bringup, we're only using KDCOM (using KDNET over USB would require UsbFunctionIo protocol working which is on delay.) over the *real* serial port.
++ * 
++ * Design here is copied from the Ampere Altra implementation.
++ * 
++*/
++
++
++#define DBG2_NUM_DEBUG_PORTS                       1
++#define DBG2_NUMBER_OF_GENERIC_ADDRESS_REGISTERS   1
++#define DBG2_NAMESPACESTRING_FIELD_SIZE            10
++#define SERIAL_PORT_8900_UART_ADDR_SIZE           0x1000
++
++#define APPLE_8900_UART_STRING     {'\\', '_', 'S', 'B', '.', 'C', 'O', 'M', '0', '\0'}
++
++typedef struct {
++  EFI_ACPI_DBG2_DEBUG_DEVICE_INFORMATION_STRUCT Dbg2Device;
++  EFI_ACPI_6_3_GENERIC_ADDRESS_STRUCTURE        BaseAddressRegister;
++  UINT32                                        AddressSize;
++  UINT8                                         NameSpaceString[DBG2_NAMESPACESTRING_FIELD_SIZE];
++} DBG2_DEBUG_DEVICE_INFORMATION;
++
++typedef struct {
++  EFI_ACPI_DEBUG_PORT_2_DESCRIPTION_TABLE       Description;
++  DBG2_DEBUG_DEVICE_INFORMATION                 Dbg2DeviceInfo[DBG2_NUM_DEBUG_PORTS];
++} DBG2_TABLE;
++
++
++#define DBG2_DEBUG_PORT_DDI(NumReg, SubType, UartBase, UartAddrLen, UartNameStr) {                                    \
++    {                                                                                                                 \
++      EFI_ACPI_DBG2_DEBUG_DEVICE_INFORMATION_STRUCT_REVISION,         /* UINT8     Revision */                        \
++      sizeof (DBG2_DEBUG_DEVICE_INFORMATION),                         /* UINT16    Length */                          \
++      NumReg,                                                         /* UINT8     NumberofGenericAddressRegisters */ \
++      DBG2_NAMESPACESTRING_FIELD_SIZE,                                /* UINT16    NameSpaceStringLength */           \
++      OFFSET_OF (DBG2_DEBUG_DEVICE_INFORMATION, NameSpaceString),     /* UINT16    NameSpaceStringOffset */           \
++      0,                                                              /* UINT16    OemDataLength */                   \
++      0,                                                              /* UINT16    OemDataOffset */                   \
++      EFI_ACPI_DBG2_PORT_TYPE_SERIAL,                                 /* UINT16    Port Type */                       \
++      SubType,                                                        /* UINT16    Port Subtype */                    \
++      {EFI_ACPI_RESERVED_BYTE, EFI_ACPI_RESERVED_BYTE},               /* UINT8     Reserved[2] */                     \
++      OFFSET_OF (DBG2_DEBUG_DEVICE_INFORMATION, BaseAddressRegister), /* UINT16    BaseAddressRegister Offset */      \
++      OFFSET_OF (DBG2_DEBUG_DEVICE_INFORMATION, AddressSize)          /* UINT16    AddressSize Offset */              \
++    },                                                                                                                \
++    ARM_GAS32 (UartBase),                            /* EFI_ACPI_6_3_GENERIC_ADDRESS_STRUCTURE BaseAddressRegister */ \
++    UartAddrLen,                                     /* UINT32  AddressSize */                                        \
++    UartNameStr                                      /* UINT8   NameSpaceString[DBG2_NAMESPACESTRING_FIELD_SIZE] */   \
++  }
++
++
++STATIC DBG2_TABLE Dbg2 = {
++  {
++    __ACPI_HEADER (
++      EFI_ACPI_6_5_DEBUG_PORT_2_TABLE_SIGNATURE,
++      DBG2_TABLE,
++      EFI_ACPI_DBG2_DEBUG_DEVICE_INFORMATION_STRUCT_REVISION
++    ),
++    OFFSET_OF (DBG2_TABLE, Dbg2DeviceInfo),
++    DBG2_NUM_DEBUG_PORTS                                 /* UINT32  NumberDbgDeviceInfo */
++  },
++  {
++    // Kernel Debug Port
++    DBG2_DEBUG_PORT_DDI (
++      DBG2_NUMBER_OF_GENERIC_ADDRESS_REGISTERS,
++      0xA,
++      FixedPcdGet64 (PcdAppleUartBase),
++      SERIAL_PORT_8900_UART_ADDR_SIZE,
++      APPLE_8900_UART_STRING
++      ),
++  }
++};
++
++#pragma pack()
++
++//
++// Reference the table being generated to prevent the optimizer from removing
++// the data structure from the executable
++//
++VOID* CONST ReferenceAcpiTable = &Dbg2;
+\ No newline at end of file
+diff --git a/Platform/MacBookPro2021Pkg/AcpiTables/DSDT.asl b/Platform/MacBookPro2021Pkg/AcpiTables/DSDT.asl
+new file mode 100644
+index 0000000..88990bd
+--- /dev/null
++++ b/Platform/MacBookPro2021Pkg/AcpiTables/DSDT.asl
+@@ -0,0 +1,305 @@
++/**
++ * Copyright (c) 2023, amarioguy (AppleWOA authors).
++ * 
++ * Module Name:
++ *     DSDT.asl
++ * 
++ * Abstract:
++ *     Differentiated System Description Table. This source file implements the DSDT table
++ *     for the MacBook Pro (Late 2020) platform.
++ * 
++ * Environment:
++ *     UEFI firmware/runtime services.
++ * 
++ * License:
++ *     SPDX-License-Identifier: BSD-2-Clause-Patent OR MIT
++ * 
++ **/
++#include <IndustryStandard/Acpi65.h>
++
++ DefinitionBlock("DSDT.aml", "DSDT", 0x02, "Apple", "J316S", 0x6000) {
++    Scope(\_SB) {
++        //
++        // Cluster low power states. On T8101/T8103, there are only 2 clusters, the P and E core clusters,
++        // so should be easier to track
++        //
++        Name (CLPI, Package() {
++            0, // Version
++            0, // Level Index
++            1, // Count
++            Package() { // Power Gating state for Cluster
++            1, // Min residency (uS)
++            1, // Wake latency (uS)
++            1, // Flags
++            1, // Arch Context Flags
++            0, //Residency Counter Frequency
++            0, // No Parent State
++            0x00000000, // Integer Entry method (currently NULL, TODO actually add an entry method)
++            ResourceTemplate() { // Null Residency Counter
++                Register (SystemMemory, 0, 0, 0, 0)
++            },
++            ResourceTemplate() { // Null Usage Counter
++                Register (SystemMemory, 0, 0, 0, 0)
++            },
++            "ClusterRetention"
++            },
++        })
++
++        //
++        // Per processor low power states.
++        //
++        Name(PLPI, Package() {
++            0, // Version
++            0, // Level Index
++            2, // Count
++            Package() { // WFI for CPU
++            1, // Min residency (uS)
++            1, // Wake latency (uS)
++            1, // Flags
++            0, // Arch Context Flags
++            0, //Residency Counter Frequency
++            0, // No parent state
++            ResourceTemplate () {
++                // Register Entry method
++                Register (SystemMemory,
++                0x00,               // Bit Width
++                0x00,               // Bit Offset
++                0x00,         // Address
++                0x00,               // Access Size
++                )
++            },
++            ResourceTemplate() { // Null Residency Counter
++                Register (SystemMemory, 0, 0, 0, 0)
++            },
++            ResourceTemplate() { // Null Usage Counter
++                Register (SystemMemory, 0, 0, 0, 0)
++            },
++            "WFI",
++            },
++            Package() { // Power Gating state for CPU
++            1, // Min residency (uS)
++            1, // Wake latency (uS)
++            1, // Flags
++            1, // Arch Context Flags
++            0, //Residency Counter Frequency
++            1, // Parent node can be in any state
++            ResourceTemplate () {
++                // Register Entry method
++                Register (SystemMemory,
++                0x00,               // Bit Width
++                0x00,               // Bit Offset
++                0x00000000,         // Address
++                0x00,               // Access Size
++                )
++            },
++            ResourceTemplate() { // Null Residency Counter
++                Register (SystemMemory, 0, 0, 0, 0)
++            },
++            ResourceTemplate() { // Null Usage Counter
++                Register (SystemMemory, 0, 0, 0, 0)
++            },
++            "CorePwrDn"
++            },
++        })
++
++        /*
++        Device (XHC0) {
++            Name (_HID, "PNP0D15")
++            Name (_UID, One)
++            Name (_CCA, One)
++
++            Method (_CRS, 0, Serialized) {
++                Name (RBUF, ResourceTemplate () {
++                    QWordMemory (
++                        ResourceConsumer,     // ResourceUsage
++                        PosDecode,            // Decode
++                        MinFixed,             // IsMinFixed
++                        MaxFixed,             // IsMaxFixed
++                        NonCacheable,         // Cacheable
++                        ReadWrite,            // ReadAndWrite
++                        0,                    // AddressGranularity - GRA
++                        0x382280000,          // AddressMinimum - MIN
++                        0x38237FFFF,          // AddressMaximum - MAX
++                        0,                    // AddressTranslation - TRA
++                        0x100000              // RangeLength - LEN
++                        )
++                    Interrupt (ResourceConsumer, Level, ActiveHigh, Exclusive) {
++                        777
++                    }
++                })
++                Return (RBUF)
++            }
++
++            Method (_STA) {
++                Return (0xF)
++            }
++        }
++        */
++
++        Device (XHC1) {
++            Name (_HID, "PNP0D15")
++            Name (_UID, One)
++            Name (_CCA, One)
++
++            Method (_CRS, 0, Serialized) {
++                Name (RBUF, ResourceTemplate () {
++                    QWordMemory (
++                        ResourceConsumer,     // ResourceUsage
++                        PosDecode,            // Decode
++                        MinFixed,             // IsMinFixed
++                        MaxFixed,             // IsMaxFixed
++                        NonCacheable,         // Cacheable
++                        ReadWrite,            // ReadAndWrite
++                        0,                    // AddressGranularity - GRA
++                        0x502280000,          // AddressMinimum - MIN
++                        0x50237FFFF,          // AddressMaximum - MAX
++                        0,                    // AddressTranslation - TRA
++                        0x100000              // RangeLength - LEN
++                        )
++                    Interrupt (ResourceConsumer, Level, ActiveHigh, Exclusive) {
++                        857
++                    }
++                })
++                Return (RBUF)
++            }
++
++            Method (_STA) {
++                Return (0xF)
++            }
++        }
++
++        Device(COM0) {
++            Name(_HID, "APPL8900") // naming it APPL8900 since the Samsung based UART was used since the 8900
++            Name(_UID, Zero)
++            Name (_CRS, ResourceTemplate () {
++                QWordMemory (
++                ResourceProducer,     // ResourceUsage
++                PosDecode,            // Decode
++                MinFixed,             // IsMinFixed
++                MaxFixed,             // IsMaxFixed
++                NonCacheable,         // Cacheable
++                ReadWrite,            // ReadAndWrite
++                0x0000000000000000,   // AddressGranularity - GRA
++                // FixedPcdGet64(PcdAppleUartBase),   // AddressMinimum - MIN
++                // (FixedPcdGet64(PcdAppleUartBase) + 0xFFFF),   // AddressMaximum - MAX
++                0x235200000,   // AddressMinimum - MIN
++                0x235200fff,   // AddressMaximum - MAX
++                0x0000000000000000,   // AddressTranslation - TRA
++                0x0000000000001000    // RangeLength - LEN
++                )
++                Interrupt(ResourceConsumer, Level, ActiveHigh, Exclusive) { 1097 }            
++            })
++            Method (_STA) {
++                Return (0xF)
++            }
++        }
++
++        //
++        // T8101/T8103 *only* have 1 CPU die, ever, so everything in this node will comprise
++        // most of the SoC.
++        //
++        Device(SOC) {
++            Name(_HID, "ACPI0010") // all "processor containers" must have this HID
++            Name(_UID, Zero) // unique identifier of the container
++
++            //
++            // E-core cluster, typically bootstrap core is here
++            //
++            Device(CLU0) {
++                Name(_HID, "ACPI0010") // all "processor containers" must have this HID
++                Name(_UID, 0x1) // unique identifier of the container
++
++                Device(CPU0) {
++                    Name(_HID, "ACPI0007")
++                    Name(_UID, 0)
++                    // Method (_LPI, 0, NotSerialized) {
++                    // return(PLPI)
++                    // }
++                    Method (_STA) {
++                        Return (0xF)
++                    }
++                }
++
++                Device(CPU1) {
++                    Name(_HID, "ACPI0007")
++                    Name(_UID, 1)
++                    // Method (_LPI, 0, NotSerialized) {
++                    // return(PLPI)
++                    // }
++                    Method (_STA) {
++                        Return (0xF)
++                    }
++                }
++                Device(CPU2) {
++                    Name(_HID, "ACPI0007")
++                    Name(_UID, 2)
++                    // Method (_LPI, 0, NotSerialized) {
++                    // return(PLPI)
++                    // }
++                    Method (_STA) {
++                        Return (0xF)
++                    }
++                }
++                Device(CPU3) {
++                    Name(_HID, "ACPI0007")
++                    Name(_UID, 3)
++                    // Method (_LPI, 0, NotSerialized) {
++                    // return(PLPI)
++                    // }
++                    Method (_STA) {
++                        Return (0xF)
++                    }
++                }
++            }
++
++            //
++            // P-core cluster.
++            //
++            Device(CLU1) {
++                Name(_HID, "ACPI0010") // all "processor containers" must have this HID
++                Name(_UID, 0x2) // unique identifier of the container
++                Device(CPU4) {
++                    Name(_HID, "ACPI0007")
++                    Name(_UID, 4)
++                    // Method (_LPI, 0, NotSerialized) {
++                    // return(PLPI)
++                    // }
++                    Method (_STA) {
++                        Return (0xF)
++                    }
++                }
++
++                Device(CPU5) {
++                    Name(_HID, "ACPI0007")
++                    Name(_UID, 5)
++                    // Method (_LPI, 0, NotSerialized) {
++                    // return(PLPI)
++                    // }
++                    Method (_STA) {
++                        Return (0xF)
++                    }
++                }
++                Device(CPU6) {
++                    Name(_HID, "ACPI0007")
++                    Name(_UID, 6)
++                    // Method (_LPI, 0, NotSerialized) {
++                    // return(PLPI)
++                    // }
++                    Method (_STA) {
++                        Return (0xF)
++                    }
++                }
++                Device(CPU7) {
++                    Name(_HID, "ACPI0007")
++                    Name(_UID, 7)
++                    // Method (_LPI, 0, NotSerialized) {
++                    // return(PLPI)
++                    // }
++                    Method (_STA) {
++                        Return (0xF)
++                    }
++                }
++            }
++        }
++    }
++ }
+\ No newline at end of file
+diff --git a/Platform/MacBookPro2021Pkg/AcpiTables/DeviceAcpiTables.inf b/Platform/MacBookPro2021Pkg/AcpiTables/DeviceAcpiTables.inf
+new file mode 100644
+index 0000000..d12395c
+--- /dev/null
++++ b/Platform/MacBookPro2021Pkg/AcpiTables/DeviceAcpiTables.inf
+@@ -0,0 +1,49 @@
++## @file
++#  Borrowed from edk2-platforms/JunoPkg and AmpereAltraPkg, original header below.
++#  Copyright (c) 2025 AppleWOA authors
++#  ACPI table data and ASL sources required to boot the platform.
++#
++#  Copyright (c) 2014-2017, ARM Ltd. All rights reserved.
++#
++#  SPDX-License-Identifier: BSD-2-Clause-Patent
++#
++##
++
++[Defines]
++  INF_VERSION                    = 0x00010005
++  BASE_NAME                      = DeviceAcpiTables
++  FILE_GUID                      = 3ff4732c-9411-4e10-a10c-8b39df282e83
++  MODULE_TYPE                    = USER_DEFINED
++  VERSION_STRING                 = 1.0
++
++[Sources]
++  DBG2.aslc
++  DSDT.asl
++  FADT.aslc
++
++[Packages]
++  ArmPkg/ArmPkg.dec
++  ArmPlatformPkg/ArmPlatformPkg.dec
++  EmbeddedPkg/EmbeddedPkg.dec
++  MdePkg/MdePkg.dec
++  MdeModulePkg/MdeModulePkg.dec
++  AppleSiliconPkg/AppleSiliconPkg.dec
++
++[FixedPcd]
++  gEfiMdeModulePkgTokenSpaceGuid.PcdAcpiDefaultCreatorId          ## CONSUMES
++  gEfiMdeModulePkgTokenSpaceGuid.PcdAcpiDefaultCreatorRevision    ## CONSUMES
++  gEfiMdeModulePkgTokenSpaceGuid.PcdAcpiDefaultOemId              ## CONSUMES
++  gEfiMdeModulePkgTokenSpaceGuid.PcdAcpiDefaultOemTableId         ## CONSUMES
++  gEfiMdeModulePkgTokenSpaceGuid.PcdAcpiDefaultOemRevision        ## CONSUMES
++  gArmTokenSpaceGuid.PcdPciBusMin
++  gArmTokenSpaceGuid.PcdPciBusMax
++  gArmTokenSpaceGuid.PcdPciMmio32Base
++  gArmTokenSpaceGuid.PcdPciMmio32Size
++  gEfiMdePkgTokenSpaceGuid.PcdPciMmio32Translation
++  gEfiMdePkgTokenSpaceGuid.PcdPciMmio64Translation
++  gArmTokenSpaceGuid.PcdPciMmio64Base
++  gArmTokenSpaceGuid.PcdPciMmio64Size
++  gEfiMdePkgTokenSpaceGuid.PcdPciExpressBaseAddress
++  gAppleSiliconPkgTokenSpaceGuid.PcdPciExpressBarSize
++  gAppleSiliconPkgTokenSpaceGuid.PcdPciExpressBarLimit
++  gAppleSiliconPkgTokenSpaceGuid.PcdAppleUartBase
+\ No newline at end of file
+diff --git a/Platform/MacBookPro2021Pkg/AcpiTables/FADT.aslc b/Platform/MacBookPro2021Pkg/AcpiTables/FADT.aslc
+new file mode 100644
+index 0000000..39483ab
+--- /dev/null
++++ b/Platform/MacBookPro2021Pkg/AcpiTables/FADT.aslc
+@@ -0,0 +1,98 @@
++/**
++ * Copyright (c) 2025 AppleWOA authors.
++ * 
++ * Module Name:
++ *     FADT.aslc
++ * 
++ * Abstract:
++ *     Fixed ACPI Descripton Table. This source file implements the FADT table
++ *     for Macbook Pro.
++ * 
++ * Environment:
++ *     UEFI firmware/runtime services.
++ * 
++ * License:
++ *     SPDX-License-Identifier: BSD-2-Clause-Patent OR MIT
++ * 
++*/
++
++#include <Library/AcpiLib.h>
++#include <IndustryStandard/Acpi64.h>
++#include <Acpi/AcpiHeader.h>
++
++
++/**
++ * Note: Most of these fields are zero, as per Arm SBBR/SBSA specs we are using "hardware-reduced" ACPI mode
++ * which removes the need for most of the FADT variables.
++ * 
++ * PSCI for now will be an SMC event despite not being implemented on Apple, as we can trap SMCs to EL2 anyways.
++ * The original intention was to use SPRR/GXF to bootstrap a custom secure monitor that can handle these calls, but with
++ * page tables having to be the same under the assumption of GXF, this is a more complicated endeavor put on hold for now.
++ * SMC PSCI calls will still be used, however we are not using Hyper-V for now so the recipient will be our custom hypervisor.
++ * 
++*/
++EFI_ACPI_6_4_FIXED_ACPI_DESCRIPTION_TABLE Fadt = {
++    __ACPI_HEADER(EFI_ACPI_6_4_FIXED_ACPI_DESCRIPTION_TABLE_SIGNATURE, EFI_ACPI_6_4_FIXED_ACPI_DESCRIPTION_TABLE, EFI_ACPI_6_4_FIXED_ACPI_DESCRIPTION_TABLE_REVISION),
++    0, //FIRMWARE_CTRL (UINT32)
++    0, //DSDT (UINT32)
++    EFI_ACPI_RESERVED_BYTE, //Reserved0
++    EFI_ACPI_6_4_PM_PROFILE_MOBILE, //preferred power management profile
++    0, //SCI interrupt num (UINT16)
++    0, //SMI Command (UINT32)
++    0, //ACPI enable (UINT8)
++    0, //ACPI disable (UINT8)
++    0, //S4 bios state (UINT8)
++    0, //PState counter (UINT8)
++    0, //PM1A_EVT_BLK port address (UINT32)
++    0, //PM1B_EVT_BLK port address (UINT32)
++    0, //PM1A_CNT_BLK port address (UINT32)
++    0, //PM1B_CNT_BLK port address (UINT32)
++    0, //PM2_CNT_BLK port address (UINT32)
++    0, //PM_TMR_BLK port address (UINT32)
++    0, //GPE0_BLK port address (UINT32)
++    0, //GPE1_BLK port address (UINT32)
++    0, //PM1_EVT_LEN (bytes decoded/supported by PM1A/B EVT BLK) (UINT8)
++    0, //PM1_CNT_LEN (bytes supported by PM1A/B_CNT_BLK) (UINT8)
++    0, //PM2_CNT_LEN (bytes supported by PM2_CNT_BLK) (UINT8)
++    0, //PM_TMR_LEN (UINT8)
++    0, //GPE0_BLK_LEN (UINT8)
++    0, //GPE1_BLK_LEN (UINT8)
++    0, //GPE1_BASE (UINT8)
++    0, //CST_CNT (UINT8)
++    0, //P_LVL2_LAT (worst case latency to exit C2 state) (UINT16)
++    0, //P_LVL3_LAT (worst case latency to exit C3 state) (UINT16)
++    0, //FLUSH_SIZE (cache size to flush if "WBINVD" flag is not available) (UINT16)
++    0, //FLUSH_STRIDE (cache line width if "WBINVD" flag not available) (UINT16)
++    0, //DUTY_OFFSET (UINT8)
++    0, //DUTY_WIDTH (UINT8)
++    0, //DAY_ALRM (day of month RTC RAM location) (UINT8)
++    0, //MON_ALRM (month of year RTC RAM location) (UINT8)
++    0, //CENTURY (UINT8)
++    0, //IAPC_BOOT_ARCH (Intel boot flags) (UINT16)
++    0, //Reserved1 (UINT8)
++    ((EFI_ACPI_6_4_HW_REDUCED_ACPI) | (EFI_ACPI_6_4_LOW_POWER_S0_IDLE_CAPABLE) | (EFI_ACPI_6_3_PWR_BUTTON)), //ACPI feature flags (currently HW reduced, S0ix capable, power button as control) (UINT32)
++    NULL_GAS, //Reset register (TODO: do we want to put the Apple watchdog timer register here?) (EFI_ACPI_6_4_GENERIC_ADDRESS_STRUCTURE)
++    0, //Reset value (UINT8)
++    ((EFI_ACPI_6_4_ARM_PSCI_COMPLIANT)), //ARM boot flags (using PSCI, NOT using HVC conduit (we trap SMCs to EL2 since EL3 not implemented, and more useful for bare metal booting))
++    EFI_ACPI_6_4_FIXED_ACPI_DESCRIPTION_TABLE_REVISION, //Minor revision of FADT (UINT8)
++    0, //extended FIRMWARE_CTRL (UINT64)
++    0, //extended DSDT address (UINT64) (probably necessary but not decided yet)
++    NULL_GAS, //extended PM1A event reg block address (EFI_ACPI_6_4_GENERIC_ADDRESS_STRUCTURE)
++    NULL_GAS, //extended PM1B event reg block address (EFI_ACPI_6_4_GENERIC_ADDRESS_STRUCTURE)
++    NULL_GAS, // extended PM1A count reg block address (EFI_ACPI_6_4_GENERIC_ADDRESS_STRUCTURE)
++    NULL_GAS, // extended PM1B count reg block address (EFI_ACPI_6_4_GENERIC_ADDRESS_STRUCTURE)
++    NULL_GAS, //extended PM2 count reg block address (EFI_ACPI_6_4_GENERIC_ADDRESS_STRUCTURE)
++    NULL_GAS, //extended PM_TMR_BLK (EFI_ACPI_6_4_GENERIC_ADDRESS_STRUCTURE)
++    NULL_GAS, //extended GPE0_BLK address (EFI_ACPI_6_4_GENERIC_ADDRESS_STRUCTURE)
++    NULL_GAS, //extended GPE1_BLK address (EFI_ACPI_6_4_GENERIC_ADDRESS_STRUCTURE)
++    ARM_GASN(0), //sleep control reg (EFI_ACPI_6_4_GENERIC_ADDRESS_STRUCTURE)
++    ARM_GASN(0), //sleep status reg (EFI_ACPI_6_4_GENERIC_ADDRESS_STRUCTURE)
++    0 //Hypervisor vendor identity (UINT64)
++
++};
++
++//
++// Reference the table being generated to prevent the optimizer from removing the
++// data structure from the executable
++//
++VOID* CONST ReferenceAcpiTable = &Fadt;
+\ No newline at end of file
+diff --git a/Platform/MacBookPro2021Pkg/MacBookPro2021.dsc b/Platform/MacBookPro2021Pkg/MacBookPro2021.dsc
+new file mode 100644
+index 0000000..931a595
+--- /dev/null
++++ b/Platform/MacBookPro2021Pkg/MacBookPro2021.dsc
+@@ -0,0 +1,73 @@
++#Mac Mini 2020 UEFI DSC file
++#some parts borrowed from WOA-Project/SurfaceDuoPkg
++#Disclaimer: probably not the best UEFI dev out there
++#
++#  Copyright (c) 2011-2015, ARM Limited. All rights reserved.
++#  Copyright (c) 2014, Linaro Limited. All rights reserved.
++#  Copyright (c) 2015 - 2016, Intel Corporation. All rights reserved.
++#  Copyright (c) 2018, Bingxing Wang. All rights reserved.
++#
++#  This program and the accompanying materials
++#  are licensed and made available under the terms and conditions of the BSD License
++#  which accompanies this distribution.  The full text of the license may be found at
++#  http://opensource.org/licenses/bsd-license.php
++#
++#  THE PROGRAM IS DISTRIBUTED UNDER THE BSD LICENSE ON AN "AS IS" BASIS,
++#  WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
++#
++#
++
++#SPDX-License-Identifier: BSD 2-Clause
++
++#Basic Defines
++
++[Defines]
++  PLATFORM_NAME                  = MacBookPro2021
++  PLATFORM_GUID                  = e220536e-4634-4cbc-9932-ea1364afa70f
++  PLATFORM_VERSION               = 1.0
++  DSC_SPECIFICATION              = 0x00010005
++  OUTPUT_DIRECTORY               = Build/MacBookPro2021-$(ARCH)
++  SUPPORTED_ARCHITECTURES        = AARCH64
++  BUILD_TARGETS                  = DEBUG|RELEASE
++  SKUID_IDENTIFIER               = DEFAULT
++  FLASH_DEFINITION               = MacBookPro2021Pkg/MacBookPro2021.fdf
++  SECURE_BOOT_ENABLE             = FALSE #disable secure boot for now
++  AIC_BUILD                      = TRUE #AIC build enabled by default, change to false if you want to use a vGIC
++  NETWORK_TLS_ENABLE             = TRUE
++
++
++[BuildOptions.common]
++  GCC:*_*_AARCH64_CC_FLAGS = -DSILICON_PLATFORM=6000
++  #*_*_*_CC_FLAGS = -D DISABLE_NEW_DEPRECATED_INTERFACES -D HAS_MEMCPY_INTRINSICS
++
++
++[PcdsFixedAtBuild.common]
++  gAppleSiliconPkgTokenSpaceGuid.PcdSmbiosSystemModel|"MacBook Pro (16-inch, 2021)"
++  gAppleSiliconPkgTokenSpaceGuid.PcdSmbiosSystemModelNumber|"MacBookPro18,1/MacBookPro18,2"
++  gAppleSiliconPkgTokenSpaceGuid.PcdSmbiosSystemSku|"MacBook Pro (MacBookPro18,1/MacBookPro18,2)"
++  gAppleSiliconPkgTokenSpaceGuid.PcdAppleNumDwc3Controllers|3 # M1 Max case is hardcoded for now.
++  gAppleSiliconPkgTokenSpaceGuid.PcdAppleNumDwc3Darts|6 # M1 Max case is hardcoded for now.
++  #will be changed later on, default values
++  # gAppleSiliconPkgTokenSpaceGuid.PcdFrameBufferWidth|2560
++  # gAppleSiliconPkgTokenSpaceGuid.PcdFrameBufferHeight|1600
++  # gAppleSiliconPkgTokenSpaceGuid.PcdFrameBufferPixelBpp|30
++  
++[PcdsDynamicDefault.common]
++  # #borrowed from SurfaceDuoPkg
++  # gEfiMdeModulePkgTokenSpaceGuid.PcdVideoHorizontalResolution|1920
++  # gEfiMdeModulePkgTokenSpaceGuid.PcdVideoVerticalResolution|1080
++  # gEfiMdeModulePkgTokenSpaceGuid.PcdSetupVideoHorizontalResolution|1920
++  # gEfiMdeModulePkgTokenSpaceGuid.PcdSetupVideoVerticalResolution|1080
++  # gEfiMdeModulePkgTokenSpaceGuid.PcdSetupConOutRow|300
++  # gEfiMdeModulePkgTokenSpaceGuid.PcdSetupConOutColumn|50
++  # gEfiMdeModulePkgTokenSpaceGuid.PcdConOutRow|300 
++  # gEfiMdeModulePkgTokenSpaceGuid.PcdConOutColumn|50
++
++[Components.common]
++
++MacBookPro2021Pkg/AcpiTables/DeviceAcpiTables.inf
++
++!include MacBookProTouchBarFamilyPkg/MacBookProTouchBarFamilyPkg.dsc.inc
++!include T600XFamilyPkg/T600XFamilyPkg.dsc.inc
++!include AppleSiliconPkg/AppleSiliconPkg.dsc.inc
++!include AppleSiliconPkg/FrontpageDsc.inc
+\ No newline at end of file
+diff --git a/Platform/MacBookPro2021Pkg/MacBookPro2021.fdf b/Platform/MacBookPro2021Pkg/MacBookPro2021.fdf
+new file mode 100644
+index 0000000..ed8f86e
+--- /dev/null
++++ b/Platform/MacBookPro2021Pkg/MacBookPro2021.fdf
+@@ -0,0 +1,311 @@
++#UEFI Flash Description File for Mac Studio platforms
++#based on OnePlus6TPkg/OnePlus6TPkg.fdf
++#
++#  Copyright (c) 2018, Linaro Limited. All rights reserved.
++#
++#  This program and the accompanying materials
++#  are licensed and made available under the terms and conditions of the BSD License
++#  which accompanies this distribution.  The full text of the license may be found at
++#  http://opensource.org/licenses/bsd-license.php
++#
++#  THE PROGRAM IS DISTRIBUTED UNDER THE BSD LICENSE ON AN "AS IS" BASIS,
++#  WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
++#
++
++################################################################################
++#
++# FD Section
++# The [FD] Section is made up of the definition statements and a
++# description of what goes into  the Flash Device Image.  Each FD section
++# defines one flash "device" image.  A flash device image may be one of
++# the following: Removable media bootable image (like a boot floppy
++# image,) an Option ROM image (that would be "flashed" into an add-in
++# card,) a System "Flash"  image (that would be burned into a system's
++# flash) or an Update ("Capsule") image that will be used to update and
++# existing system flash.
++#
++################################################################################
++
++[FD.J316SMacBookPro2021_EFI]
++BaseAddress   = 0x830000000|gArmTokenSpaceGuid.PcdFdBaseAddress  # Desired address of firmware (will always be loaded from RAM)
++Size          = 0x00001E00000|gArmTokenSpaceGuid.PcdFdSize         # The size in bytes
++ErasePolarity = 1
++
++
++BlockSize     = 0x4000
++NumBlocks     = 0x780
++
++################################################################################
++#
++# Following are lists of FD Region layout which correspond to the locations of different
++# images within the flash device.
++#
++# Regions must be defined in ascending order and may not overlap.
++#
++# A Layout Region start with a eight digit hex offset (leading "0x" required) followed by
++# the pipe "|" character, followed by the size of the region, also in hex with the leading
++# "0x" characters. Like:
++# Offset|Size
++# PcdOffsetCName|PcdSizeCName
++# RegionType <FV, DATA, or FILE>
++#
++################################################################################
++
++# from ArmVirtPkg/ArmVirtQemuKernel.fdf
++#
++# Implement the Linux kernel header layout so that the loader (m1n1) will identify
++# it as something bootable, and execute it with a FDT pointer in x0 or r2.
++0x000000000|0x000008000
++DATA = {
++  0x01, 0x00, 0x00, 0x10,                         # code0: adr x1, .
++  0xff, 0x1f, 0x00, 0x14,                         # code1: b 0x8000
++  0x00, 0x00, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00, # text_offset: 512 KB
++  0x00, 0x00, 0x0e, 0x10, 0x00, 0x00, 0x00, 0x00, # image_size: 30 MB
++  0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, # flags
++  0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, # res2
++  0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, # res3
++  0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, # res4
++  0x41, 0x52, 0x4d, 0x64,                         # magic: "ARM\x64"
++  0x00, 0x00, 0x00, 0x00                          # res5
++}
++
++
++0x000008000|0x001D80000
++gArmTokenSpaceGuid.PcdFvBaseAddress|gArmTokenSpaceGuid.PcdFvSize
++FV = FVMAIN_COMPACT
++
++
++################################################################################
++#
++# FV Section
++#
++# [FV] section is used to define what components or modules are placed within a flash
++# device file.  This section also defines order the components and modules are positioned
++# within the image.  The [FV] section consists of define statements, set statements and
++# module statements.
++#
++################################################################################
++
++[FV.FvMain]
++BlockSize          = 0x40
++FvAlignment        = 16         # FV alignment and FV attributes setting.
++ERASE_POLARITY     = 1
++MEMORY_MAPPED      = TRUE
++STICKY_WRITE       = TRUE
++LOCK_CAP           = TRUE
++LOCK_STATUS        = TRUE
++WRITE_DISABLED_CAP = TRUE
++WRITE_ENABLED_CAP  = TRUE
++WRITE_STATUS       = TRUE
++WRITE_LOCK_CAP     = TRUE
++WRITE_LOCK_STATUS  = TRUE
++READ_DISABLED_CAP  = TRUE
++READ_ENABLED_CAP   = TRUE
++READ_STATUS        = TRUE
++READ_LOCK_CAP      = TRUE
++READ_LOCK_STATUS   = TRUE
++FvNameGuid         = 84c90f2e-22a5-4c84-a199-a17f7ea7cf6d
++
++  !include AppleSiliconPkg/Include/DXEApriori.fdf.inc
++  
++
++  #Main DXE core
++  INF MdeModulePkg/Core/Dxe/DxeMain.inf
++
++  #
++  # PI DXE Drivers producing Architectural Protocols (EFI Services)
++  #
++  INF MdeModulePkg/Universal/PCD/Dxe/Pcd.inf
++  INF ArmPkg/Drivers/CpuDxe/CpuDxe.inf
++  INF MdeModulePkg/Core/RuntimeDxe/RuntimeDxe.inf
++  INF MdeModulePkg/Universal/SecurityStubDxe/SecurityStubDxe.inf
++  INF MdeModulePkg/Universal/CapsuleRuntimeDxe/CapsuleRuntimeDxe.inf
++  INF EmbeddedPkg/EmbeddedMonotonicCounter/EmbeddedMonotonicCounter.inf
++  INF MdeModulePkg/Universal/ResetSystemRuntimeDxe/ResetSystemRuntimeDxe.inf
++  INF EmbeddedPkg/RealTimeClockRuntimeDxe/RealTimeClockRuntimeDxe.inf
++  INF EmbeddedPkg/MetronomeDxe/MetronomeDxe.inf
++  INF AppleSiliconPkg/Drivers/AppleDartIoMmuDxe/AppleDartIoMmuDxe.inf
++
++  INF MdeModulePkg/Universal/Variable/RuntimeDxe/VariableRuntimeDxe.inf
++!if $(SECURE_BOOT_ENABLE) == TRUE
++  INF SecurityPkg/VariableAuthenticated/SecureBootConfigDxe/SecureBootConfigDxe.inf
++!endif
++
++  #
++  # Multiple Console IO support
++  #
++  INF MdeModulePkg/Universal/Console/ConPlatformDxe/ConPlatformDxe.inf
++  INF MdeModulePkg/Universal/Console/ConSplitterDxe/ConSplitterDxe.inf
++  INF MdeModulePkg/Universal/Console/GraphicsConsoleDxe/GraphicsConsoleDxe.inf
++  INF MdeModulePkg/Universal/Console/TerminalDxe/TerminalDxe.inf
++  INF ArmPkg/Drivers/TimerDxe/TimerDxe.inf
++!if $(AIC_BUILD) == FALSE
++  INF ArmPkg/Drivers/ArmGicDxe/ArmGicDxe.inf
++!else 
++  INF AppleSiliconPkg/Drivers/AppleAicDxe/AppleAicDxe.inf
++!endif
++  INF MdeModulePkg/Universal/WatchdogTimerDxe/WatchdogTimer.inf
++
++  INF AppleSiliconPkg/Drivers/SimpleFbDxe/SimpleFbDxe.inf
++
++  #
++  # PCIe Support (required to bring up USB-A among other fun stuff)
++  #
++  #INF ArmPkg/Drivers/ArmPciCpuIo2Dxe/ArmPciCpuIo2Dxe.inf
++  #INF MdeModulePkg/Bus/Pci/PciHostBridgeDxe/PciHostBridgeDxe.inf
++  #INF MdeModulePkg/Bus/Pci/PciBusDxe/PciBusDxe.inf
++  INF MdeModulePkg/Bus/Pci/NonDiscoverablePciDeviceDxe/NonDiscoverablePciDeviceDxe.inf
++
++  #NVMe Support
++  #TODO: ANS2/SART driver
++  #INF AppleSiliconPkg/Drivers/AppleANS2Dxe/AppleANS2Dxe.inf
++  #INF MdeModulePkg/Bus/Pci/NvmExpressDxe/NvmExpressDxe.inf
++
++  #
++  # Virtual Keyboard
++  #
++  INF EmbeddedPkg/Drivers/VirtualKeyboardDxe/VirtualKeyboardDxe.inf
++  #INF OemPkg/FrontpageButtonsVolumeUp/FrontpageButtonsVolumeUp.inf
++
++  # FV FileSystem
++  INF MdeModulePkg/Universal/FvSimpleFileSystemDxe/FvSimpleFileSystemDxe.inf
++
++  INF AppleSiliconPkg/Drivers/AppleEmbeddedGpioControllerDxe/AppleEmbeddedGpioControllerDxe.inf
++  #
++  # PCIe support is disabled for now.
++  #
++  INF AppleSiliconPkg/Drivers/AppleSiliconPciPlatformDxe/AppleSiliconPciPlatformDxe.inf
++  #INF AppleSiliconPkg/Drivers/AppleBootTimeEmbeddedFirmwareHelperDxe/AppleBootTimeEmbeddedFirmwareHelperDxe.inf
++
++  #
++  # DWC3 bringup module.
++  #
++  INF AppleSiliconPkg/Drivers/AppleUsbTypeCBringupDxe/AppleUsbTypeCBringupDxe.inf
++
++  #
++  # Usb Support
++  #
++  INF  MdeModulePkg/Bus/Pci/UhciDxe/UhciDxe.inf
++  INF  MdeModulePkg/Bus/Pci/EhciDxe/EhciDxe.inf
++  INF  MdeModulePkg/Bus/Pci/XhciDxe/XhciDxe.inf
++  INF MdeModulePkg/Bus/Usb/UsbKbDxe/UsbKbDxe.inf
++  INF MdeModulePkg/Bus/Usb/UsbMouseAbsolutePointerDxe/UsbMouseAbsolutePointerDxe.inf
++  #
++  # USB Host Support
++  #
++  INF MdeModulePkg/Bus/Usb/UsbBusDxe/UsbBusDxe.inf
++
++  #
++  # USB Mass Storage Support
++  #
++  INF MdeModulePkg/Bus/Usb/UsbMassStorageDxe/UsbMassStorageDxe.inf
++  #
++  # Some miscellaneous Mu modules
++  #
++  INF  MsCorePkg/Universal/StatusCodeHandler/Serial/Dxe/SerialStatusCodeHandlerDxe.inf
++  INF  MsCorePkg/MuVarPolicyFoundationDxe/MuVarPolicyFoundationDxe.inf
++
++
++  #
++  # FAT filesystem + GPT/MBR partitioning
++  #
++  INF MdeModulePkg/Universal/Disk/DiskIoDxe/DiskIoDxe.inf
++  INF MdeModulePkg/Universal/Disk/PartitionDxe/PartitionDxe.inf
++  INF FatPkg/EnhancedFatDxe/Fat.inf
++  INF MdeModulePkg/Universal/Disk/UnicodeCollation/EnglishDxe/EnglishDxe.inf
++  INF MdeModulePkg/Universal/Disk/RamDiskDxe/RamDiskDxe.inf
++  INF AppleSiliconPkg/Drivers/BootRamdiskHelperDxe/BootRamdiskHelperDxe.inf
++
++
++  INF MdeModulePkg/Universal/HiiDatabaseDxe/HiiDatabaseDxe.inf
++
++  #
++  # ACPI Support
++  #
++  INF MdeModulePkg/Universal/Acpi/AcpiTableDxe/AcpiTableDxe.inf
++  INF AppleSiliconPkg/Drivers/AcpiPlatformDxe/AcpiPlatformDxe.inf
++  INF MdeModulePkg/Universal/Acpi/BootGraphicsResourceTableDxe/BootGraphicsResourceTableDxe.inf
++  INF RuleOverride=ACPITABLE AppleSiliconPkg/AcpiTables/GenericAcpiTables.inf
++  INF RuleOverride=ACPITABLE MacBookPro2021Pkg/AcpiTables/DeviceAcpiTables.inf
++  INF RuleOverride=ACPITABLE MacBookProTouchBarFamilyPkg/AcpiTables/DeviceFamilyAcpiTables.inf
++  INF RuleOverride=ACPITABLE T600XFamilyPkg/AcpiTables/CPUAcpiTables.inf
++  #
++  # SMBIOS Support
++  #
++  INF AppleSiliconPkg/Drivers/SmbiosInfoDxe/SmbiosInfoDxe.inf
++  INF MdeModulePkg/Universal/SmbiosDxe/SmbiosDxe.inf
++
++  #
++  # UEFI applications
++  #
++  INF ShellPkg/Application/Shell/Shell.inf
++!ifdef $(INCLUDE_TFTP_COMMAND)
++  INF ShellPkg/DynamicCommand/TftpDynamicCommand/TftpDynamicCommand.inf
++!endif #$(INCLUDE_TFTP_COMMAND)
++
++  #
++  # Bds
++  #
++  INF AppleSiliconPkg/Drivers/ColorbarsDxe/ColorbarsDxe.inf
++  INF MdeModulePkg/Universal/PrintDxe/PrintDxe.inf
++  INF MdeModulePkg/Universal/DevicePathDxe/DevicePathDxe.inf
++  INF MdeModulePkg/Universal/DisplayEngineDxe/DisplayEngineDxe.inf
++  INF MdeModulePkg/Universal/SetupBrowserDxe/SetupBrowserDxe.inf
++  INF MdeModulePkg/Universal/DriverHealthManagerDxe/DriverHealthManagerDxe.inf
++  INF MdeModulePkg/Universal/BdsDxe/BdsDxe.inf
++
++  # DT
++  #INF EmbeddedPkg/Drivers/DtPlatformDxe/DtPlatformDxe.inf
++
++  FILE FREEFORM = PCD(gMsCorePkgTokenSpaceGuid.PcdRegulatoryGraphicFileGuid) {
++    SECTION RAW = MacBookAirMid2020Pkg/Resources/RegulatoryLogos.png
++  }
++
++  # Embedded RAMDisk (ISO format)
++  #FILE FREEFORM = 650B7CD0-94F8-46CC-88DE-8C199D41EDA3 {
++  #SECTION RAW = AppleSiliconPkg/RAMDisk/WinPE.iso
++  #SECTION UI = "Embedded RAMDisk"  
++#}
++
++  # Embedded RAMDisk (IMG format)
++  #FILE FREEFORM = 650B7CD0-94F8-46CC-88DE-8C199D41EDA3 {
++  #SECTION RAW = AppleSiliconPkg/RAMDisk/WinPE.img
++  #SECTION UI = "Embedded RAMDisk"  
++#}
++  
++  # Embedded USB firmware blob (for testing only!)
++  #FILE FREEFORM = d730ab59-670e-4a92-8475-b31939d05bb4 {
++  #SECTION RAW = AppleSiliconPkg/FirmwareBlobs/ASM2214A_PCI_XHCI_Controller.bin
++#}
++  
++!include AppleSiliconPkg/FrontpageFdf.inc
++
++[FV.FVMAIN_COMPACT]
++FvAlignment        = 16
++ERASE_POLARITY     = 1
++MEMORY_MAPPED      = TRUE
++STICKY_WRITE       = TRUE
++LOCK_CAP           = TRUE
++LOCK_STATUS        = TRUE
++WRITE_DISABLED_CAP = TRUE
++WRITE_ENABLED_CAP  = TRUE
++WRITE_STATUS       = TRUE
++WRITE_LOCK_CAP     = TRUE
++WRITE_LOCK_STATUS  = TRUE
++READ_DISABLED_CAP  = TRUE
++READ_ENABLED_CAP   = TRUE
++READ_STATUS        = TRUE
++READ_LOCK_CAP      = TRUE
++READ_LOCK_STATUS   = TRUE
++
++  INF RuleOverride = SELF_RELOC AppleSiliconPkg/PrePi/PrePi.inf
++
++  FILE FV_IMAGE = 9E21FD93-9C72-4c15-8C4B-E77F1DB2D792 {
++    SECTION GUIDED EE4E5898-3914-4259-9D6E-DC7BD79403CF PROCESSING_REQUIRED = TRUE {
++      SECTION FV_IMAGE = FVMAIN
++    }
++  }
++
++!include AppleSiliconPkg/AppleSiliconFdfRules.fdf.inc
++
++
+diff --git a/Platform/MacBookPro2021Pkg/MacBookPro2021Pkg.dec b/Platform/MacBookPro2021Pkg/MacBookPro2021Pkg.dec
+new file mode 100644
+index 0000000..f34b051
+--- /dev/null
++++ b/Platform/MacBookPro2021Pkg/MacBookPro2021Pkg.dec
+@@ -0,0 +1,12 @@
++[Defines]
++  DEC_SPECIFICATION              = 0x00010005
++  PACKAGE_NAME                   = MacBookProTouchBarFamilyPkg
++  PACKAGE_GUID                   = 9577ce38-d7f9-4ebb-b293-e858dc51a064
++  PACKAGE_VERSION                = 1.0
++
++[Includes.common]
++  Include
++
++[Guids.common]
++  gMacBookPro2021PkgTokenSpaceGuid = {0xcb5a29cb, 0x78cd, 0x4e32, {0x80, 0x28, 0xea, 0xa5, 0x48, 0x08, 0x54, 0x01} }
++
+diff --git a/Platform/MacBookPro2021Pkg/PlatformBuild.py b/Platform/MacBookPro2021Pkg/PlatformBuild.py
+new file mode 100644
+index 0000000..cad7910
+--- /dev/null
++++ b/Platform/MacBookPro2021Pkg/PlatformBuild.py
+@@ -0,0 +1,252 @@
++# @file
++# Script to Build MacBook Air (2020) Mu UEFI firmware 
++# (this script is based off WOA-Project/SurfaceDuoPkg PlatformBuild.py)
++#
++# Copyright (c) Microsoft Corporation.
++# SPDX-License-Identifier: BSD-2-Clause-Patent
++##
++import os
++import logging
++import io
++import shutil
++import glob
++import time
++import xml.etree.ElementTree
++import tempfile
++
++from edk2toolext.environment import shell_environment
++from edk2toolext.environment.uefi_build import UefiBuilder
++from edk2toolext.invocables.edk2_platform_build import BuildSettingsManager
++from edk2toolext.invocables.edk2_setup import SetupSettingsManager, RequiredSubmodule
++from edk2toolext.invocables.edk2_update import UpdateSettingsManager
++from edk2toolext.invocables.edk2_pr_eval import PrEvalSettingsManager
++from edk2toollib.utility_functions import RunCmd
++
++
++    # ####################################################################################### #
++    #                                Common Configuration                                     #
++    # ####################################################################################### #
++class CommonPlatform():
++    ''' Common settings for this platform.  Define static data here and use
++        for the different parts of stuart
++    '''
++    PackagesSupported = ("MacBookPro2021Pkg",)
++    ArchSupported = ("AARCH64")
++    TargetsSupported = ("DEBUG", "RELEASE", "NOOPT")
++    Scopes = ('MacBookPro2021', 'gcc_aarch64_linux', 'edk2-build')
++    WorkspaceRoot = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
++    PackagesPath = ("Platform", "MU_BASECORE", "Common/MU", "Common/TIANO", "Common/MU_OEM_SAMPLE", "Silicon/ARM/TIANO", "Silicon/Apple", "Common/MU_DFCI", "mu_feature_debugger")
++
++    # ####################################################################################### #
++    #                         Configuration for Update & Setup                                #
++    # ####################################################################################### #
++class SettingsManager(UpdateSettingsManager, SetupSettingsManager, PrEvalSettingsManager):
++
++    def GetPackagesSupported(self):
++        ''' return iterable of edk2 packages supported by this build.
++        These should be edk2 workspace relative paths '''
++        return CommonPlatform.PackagesSupported
++
++    def GetArchitecturesSupported(self):
++        ''' return iterable of edk2 architectures supported by this build '''
++        return CommonPlatform.ArchSupported
++
++    def GetTargetsSupported(self):
++        ''' return iterable of edk2 target tags supported by this build '''
++        return CommonPlatform.TargetsSupported
++
++    def GetRequiredSubmodules(self):
++        """Return iterable containing RequiredSubmodule objects.
++        
++        !!! note
++            If no RequiredSubmodules return an empty iterable
++        """
++        return [
++            RequiredSubmodule("MU_BASECORE", True),
++            RequiredSubmodule("Common/MU", True),
++            RequiredSubmodule("Common/TIANO", True),
++            RequiredSubmodule("Common/MU_OEM_SAMPLE", True),
++            RequiredSubmodule("Silicon/ARM/TIANO", True),
++            RequiredSubmodule("Common/MU_DFCI", True),
++            RequiredSubmodule("mu_feature_debugger", True),
++        ]
++
++    def SetArchitectures(self, list_of_requested_architectures):
++        ''' Confirm the requests architecture list is valid and configure SettingsManager
++        to run only the requested architectures.
++
++        Raise Exception if a list_of_requested_architectures is not supported
++        '''
++        unsupported = set(list_of_requested_architectures) - \
++            set(self.GetArchitecturesSupported())
++        if(len(unsupported) > 0):
++            errorString = (
++                "Unsupported Architecture Requested: " + " ".join(unsupported))
++            logging.critical( errorString )
++            raise Exception( errorString )
++        self.ActualArchitectures = list_of_requested_architectures
++
++    def GetWorkspaceRoot(self):
++        ''' get WorkspacePath '''
++        return CommonPlatform.WorkspaceRoot
++
++    def GetActiveScopes(self):
++        ''' return tuple containing scopes that should be active for this process '''
++        return CommonPlatform.Scopes
++
++    def FilterPackagesToTest(self, changedFilesList: list, potentialPackagesList: list) -> list:
++        ''' Filter other cases that this package should be built
++        based on changed files. This should cover things that can't
++        be detected as dependencies. '''
++        build_these_packages = []
++        possible_packages = potentialPackagesList.copy()
++        for f in changedFilesList:
++            # BaseTools files that might change the build
++            if "BaseTools" in f:
++                if os.path.splitext(f) not in [".txt", ".md"]:
++                    build_these_packages = possible_packages
++                    break
++
++            # if the azure pipeline platform template file changed
++            if "platform-build-run-steps.yml" in f:
++                build_these_packages = possible_packages
++                break
++
++        return build_these_packages
++
++    def GetPlatformDscAndConfig(self) -> tuple:
++        ''' If a platform desires to provide its DSC then Policy 4 will evaluate if
++        any of the changes will be built in the dsc.
++
++        The tuple should be (<workspace relative path to dsc file>, <input dictionary of dsc key value pairs>)
++        '''
++        return ("MacBookPro2021Pkg/MacBookPro2021.dsc", {})
++
++    def GetName(self):
++        return "MacBookPro2021"
++
++    def GetPackagesPath(self):
++        ''' Return a list of paths that should be mapped as edk2 PackagesPath '''
++        return CommonPlatform.PackagesPath
++
++    # ####################################################################################### #
++    #                         Actual Configuration for Platform Build                         #
++    # ####################################################################################### #
++class PlatformBuilder( UefiBuilder, BuildSettingsManager):
++    def __init__(self):
++        UefiBuilder.__init__(self)
++
++    def AddCommandLineOptions(self, parserObj):
++        ''' Add command line options to the argparser '''
++
++        # In an effort to support common server based builds this parameter is added.  It is
++        # checked for correctness but is never uses as this platform only supports a single set of
++        # architectures.
++        parserObj.add_argument('-a', "--arch", dest="build_arch", type=str, default="AARCH64",
++            help="Optional - CSV of architecture to build.  AARCH64 is used for PEI and "
++            "DXE and is the only valid option for this platform.")
++
++    def RetrieveCommandLineOptions(self, args):
++        '''  Retrieve command line options from the argparser '''
++        if args.build_arch.upper() != "AARCH64":
++            raise Exception("Invalid Arch Specified.  Please see comments in PlatformBuild.py::PlatformBuilder::AddCommandLineOptions")
++
++        shell_environment.GetBuildVars().SetValue(
++            "TARGET_ARCH", args.build_arch.upper(), "From CmdLine")
++
++        shell_environment.GetBuildVars().SetValue(
++            "ACTIVE_PLATFORM", "MacBookPro2021Pkg/MacBookPro2021.dsc", "From CmdLine")
++
++
++    def GetWorkspaceRoot(self):
++        ''' get WorkspacePath '''
++        return CommonPlatform.WorkspaceRoot
++
++    def GetPackagesPath(self):
++        ''' Return a list of paths that should be mapped as edk2 PackagesPath '''
++        result = [
++            shell_environment.GetBuildVars().GetValue("FEATURE_CONFIG_PATH", "")
++        ]
++        for a in CommonPlatform.PackagesPath:
++            result.append(a)
++        return result
++
++    def GetActiveScopes(self):
++        ''' return tuple containing scopes that should be active for this process '''
++        return CommonPlatform.Scopes
++
++    def GetName(self):
++        ''' Get the name of the repo, platform, or product being build '''
++        ''' Used for naming the log file, among others '''
++        return "MacBookPro2021"
++
++    def GetLoggingLevel(self, loggerType):
++        ''' Get the logging level for a given type
++        base == lowest logging level supported
++        con  == Screen logging
++        txt  == plain text file logging
++        md   == markdown file logging
++        '''
++        return logging.DEBUG
++        #return super().GetLoggingLevel(loggerType)
++
++    def SetPlatformEnv(self):
++        logging.debug("PlatformBuilder SetPlatformEnv")
++        self.env.SetValue("PRODUCT_NAME", "MacBookPro2021", "Platform Hardcoded")
++        self.env.SetValue("ACTIVE_PLATFORM", "MacBookPro2021Pkg/MacBookPro2021.dsc", "Platform Hardcoded")
++        self.env.SetValue("TARGET_ARCH", "AARCH64", "Platform Hardcoded")
++        self.env.SetValue("TOOL_CHAIN_TAG", "CLANGPDB", "set default to clangpdb")
++        # self.env.SetValue("EMPTY_DRIVE", "FALSE", "Default to false")
++        # self.env.SetValue("RUN_TESTS", "FALSE", "Default to false")
++        # self.env.SetValue("SHUTDOWN_AFTER_RUN", "FALSE", "Default to false")
++        # needed to make FV size build report happy
++        # self.env.SetValue("BLD_*_BUILDID_STRING", "Unknown", "Default")
++        # # Default turn on build reporting.
++        self.env.SetValue("BUILDREPORTING", "TRUE", "Enabling build report")
++        self.env.SetValue("BUILDREPORT_TYPES", "PCD DEPEX FLASH BUILD_FLAGS LIBRARY FIXED_ADDRESS HASH", "Setting build report types")
++        # Include the MFCI test cert by default, override on the commandline with "BLD_*_SHIP_MODE=TRUE" if you want the retail MFCI cert
++        self.env.SetValue("BLD_*_SHIP_MODE", "FALSE", "Default")
++
++        return 0
++
++    def PlatformPreBuild(self):
++        return 0
++
++    def PlatformPostBuild(self):
++        return 0
++
++    def FlashRomImage(self):
++        return 0
++
++if __name__ == "__main__":
++    import argparse
++    import sys
++    from edk2toolext.invocables.edk2_update import Edk2Update
++    from edk2toolext.invocables.edk2_setup import Edk2PlatformSetup
++    from edk2toolext.invocables.edk2_platform_build import Edk2PlatformBuild
++    print("Invoking Stuart")
++    print("     ) _     _")
++    print("    ( (^)-~-(^)")
++    print("__,-.\_( 0 0 )__,-.___")
++    print("  'W'   \   /   'W'")
++    print("         >o<")
++    SCRIPT_PATH = os.path.relpath(__file__)
++    parser = argparse.ArgumentParser(add_help=False)
++    parse_group = parser.add_mutually_exclusive_group()
++    parse_group.add_argument("--update", "--UPDATE",
++                             action='store_true', help="Invokes stuart_update")
++    parse_group.add_argument("--setup", "--SETUP",
++                             action='store_true', help="Invokes stuart_setup")
++    args, remaining = parser.parse_known_args()
++    new_args = ["stuart", "-c", SCRIPT_PATH]
++    new_args = new_args + remaining
++    sys.argv = new_args
++    if args.setup:
++        print("Running stuart_setup -c " + SCRIPT_PATH)
++        Edk2PlatformSetup().Invoke()
++    elif args.update:
++        print("Running stuart_update -c " + SCRIPT_PATH)
++        Edk2Update().Invoke()
++    else:
++        print("Running stuart_build -c " + SCRIPT_PATH)
++        Edk2PlatformBuild().Invoke()
+\ No newline at end of file
+diff --git a/Platform/MacBookPro2021Pkg/Resources/RegulatoryLogos.png b/Platform/MacBookPro2021Pkg/Resources/RegulatoryLogos.png
+new file mode 100644
+index 0000000000000000000000000000000000000000..b8c902e98cd753bf25db5cecff4fd00edf57f89b
+GIT binary patch
+literal 8806
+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
+
+literal 0
+HcmV?d00001
+
+diff --git a/Platform/MacStudio2022Pkg/PlatformBuild.py b/Platform/MacStudio2022Pkg/PlatformBuild.py
+index a461969..0b25141 100644
+--- a/Platform/MacStudio2022Pkg/PlatformBuild.py
++++ b/Platform/MacStudio2022Pkg/PlatformBuild.py
+@@ -33,7 +33,10 @@ class CommonPlatform():
+     PackagesSupported = ("MacStudio2022Pkg",)
+     ArchSupported = ("AARCH64",)
+     TargetsSupported = ("DEBUG", "RELEASE", "NOOPT")
+-    Scopes = ('MacStudio2022', 'gcc_aarch64_linux', 'edk2-build', 'cibuild')
++    # 'cibuild' scope dropped: it only adds the iasl/uncrustify CI extdeps,
++    # whose NuGet fetch crashes (mono aborts) on emulated-x86 Docker hosts.
++    # The ASL compiler used for the platform build is iasl from PATH anyway.
++    Scopes = ('MacStudio2022', 'gcc_aarch64_linux', 'edk2-build')
+     WorkspaceRoot = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+     PackagesPath = ("Platform", "MU_BASECORE", "Common/MU", "Common/TIANO", "Common/MU_OEM_SAMPLE", "Silicon/ARM/TIANO", "Silicon/Apple", "Common/MU_DFCI", "mu_feature_debugger")
+ 
+-- 
+2.50.1 (Apple Git-155)
+
