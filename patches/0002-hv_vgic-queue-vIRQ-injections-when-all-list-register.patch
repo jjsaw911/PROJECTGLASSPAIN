@@ -1,0 +1,135 @@
+From f31e5208b7e466c2c2ad4adb65377b61be5c9c1b Mon Sep 17 00:00:00 2001
+From: Joseph Sawyer <joseph.sawyer@outlook.com>
+Date: Wed, 8 Jul 2026 14:02:33 -0500
+Subject: [PATCH 2/2] hv_vgic: queue vIRQ injections when all list registers
+ are busy
+
+hv_vgic3_get_free_lr() returns -1 when ICH_ELRSR_EL2 reports no free
+list register, but hv_vgic3_inject_irq() passed that straight to
+hv_vgic3_write_lr(), whose switch matches no case - so any injection
+beyond 8 concurrent virtual interrupts was silently dropped.
+
+Park overflowing injections in a per-CPU FIFO instead, and drain it on
+every trapped EOI (each EOI frees an LR, so delivery stays prompt while
+IAR/EOIR are trapped). The queue is cleared when the guest disables
+group 1 interrupts, matching the existing LR wipe there. Also give
+hv_vgic3_read_lr() a defined return value for out-of-range indices
+instead of falling off the end of the function.
+
+This is an interim strategy until maintenance-interrupt (underflow)
+handling lands, at which point the drain point moves there.
+---
+ src/hv_vgic.c | 57 +++++++++++++++++++++++++++++++++++++++++++++++++++
+ src/hv_vgic.h |  2 ++
+ 2 files changed, 59 insertions(+)
+
+diff --git a/src/hv_vgic.c b/src/hv_vgic.c
+index 781d38a..0e328f5 100644
+--- a/src/hv_vgic.c
++++ b/src/hv_vgic.c
+@@ -1671,6 +1671,7 @@ u64 hv_vgic3_read_lr(u32 lr_num){
+             return mrs(ICH_LR7_EL2);
+             break;
+     }
++    return 0;
+ }
+ 
+ void hv_vgic3_write_lr(u32 lr_num, u64 lr_val){
+@@ -1704,6 +1705,55 @@ void hv_vgic3_write_lr(u32 lr_num, u64 lr_val){
+ }
+ 
+ 
++/**
++ * Software pending queue, per physical CPU.
++ *
++ * There are only 8 list registers; when all of them hold live virtual
++ * interrupts, further injections have nowhere to go. Instead of dropping
++ * them, park the fully-formed LR value here and move it into a list
++ * register as soon as one frees up. Since IAR/EOIR accesses are trapped,
++ * every guest EOI is a drain opportunity, so queued interrupts are
++ * delivered promptly even without maintenance interrupt support (which
++ * will eventually replace this drain strategy for the underflow case).
++ *
++ * This is a FIFO, not a priority queue: interrupts already in the list
++ * registers are not preempted by a higher-priority queued one. That is a
++ * deliberate simplification — losing priority ordering under LR pressure
++ * beats losing the interrupt.
++ */
++#define VGIC_SW_QUEUE_DEPTH 32
++
++static u64 vgic_sw_queue[MAX_CPUS][VGIC_SW_QUEUE_DEPTH];
++static u32 vgic_sw_queue_head[MAX_CPUS];
++static u32 vgic_sw_queue_tail[MAX_CPUS];
++
++static bool hv_vgic3_sw_queue_push(u64 lr_val){
++    int cpu = smp_id();
++    u32 next = (vgic_sw_queue_tail[cpu] + 1) % VGIC_SW_QUEUE_DEPTH;
++    if(next == vgic_sw_queue_head[cpu])
++        return false;
++    vgic_sw_queue[cpu][vgic_sw_queue_tail[cpu]] = lr_val;
++    vgic_sw_queue_tail[cpu] = next;
++    return true;
++}
++
++void hv_vgic3_sw_queue_flush(void){
++    int cpu = smp_id();
++    while(vgic_sw_queue_head[cpu] != vgic_sw_queue_tail[cpu]){
++        int free_lr = hv_vgic3_get_free_lr();
++        if(free_lr < 0)
++            return;
++        hv_vgic3_write_lr(free_lr, vgic_sw_queue[cpu][vgic_sw_queue_head[cpu]]);
++        vgic_sw_queue_head[cpu] = (vgic_sw_queue_head[cpu] + 1) % VGIC_SW_QUEUE_DEPTH;
++    }
++}
++
++static void hv_vgic3_sw_queue_reset(void){
++    int cpu = smp_id();
++    vgic_sw_queue_head[cpu] = 0;
++    vgic_sw_queue_tail[cpu] = 0;
++}
++
+ void hv_vgic3_inject_irq(u32 vintid, u8 priority, bool active, bool pending, bool hw_status, u64 hw_irq){
+     u64 val = 0;
+     val |= (u64)(vintid & ICH_LR_VIRTUAL_MASK) << ICH_LR_VIRTUAL_SHIFT;
+@@ -1724,6 +1774,11 @@ void hv_vgic3_inject_irq(u32 vintid, u8 priority, bool active, bool pending, boo
+     
+ 
+     int free_lr = hv_vgic3_get_free_lr();
++    if(free_lr < 0){
++        if(!hv_vgic3_sw_queue_push(val))
++            printf("HV vGIC: SW pending queue full, dropping vIRQ %u\n", vintid);
++        return;
++    }
+     hv_vgic3_write_lr(free_lr, val);
+     sysop("isb");
+ }
+@@ -1764,11 +1819,13 @@ void hv_vgic3_do_eoir1(u64 reg){
+             hv_vgic3_write_lr(lr, 0);
+         }
+     }
++    hv_vgic3_sw_queue_flush();
+ }
+ 
+ void hv_vgic3_set_igrpen1(u64 reg){
+     igrpen1 = reg;
+     if(reg == 0){
++        hv_vgic3_sw_queue_reset();
+         for(int lr = 0; lr < 8; lr++)
+             hv_vgic3_write_lr(lr, 0);
+     }
+diff --git a/src/hv_vgic.h b/src/hv_vgic.h
+index 97130b4..a1294aa 100644
+--- a/src/hv_vgic.h
++++ b/src/hv_vgic.h
+@@ -604,6 +604,8 @@ void hv_vgic3_write_lr(u32 lr_num, u64 lr_val);
+ 
+ void hv_vgic3_inject_irq(u32 vintid, u8 priority, bool active, bool pending, bool hw_status, u64 hw_irq);
+ 
++void hv_vgic3_sw_queue_flush(void);
++
+ int hv_vgic3_do_iar1(void);
+ 
+ void hv_vgic3_do_eoir1(u64 reg);
+-- 
+2.46.0.windows.1
+

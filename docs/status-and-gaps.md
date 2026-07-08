@@ -1,0 +1,63 @@
+# Status and gaps (assessed 2026-07-08)
+
+## What exists today (NTASP)
+
+From their repos and site (nt-for-asi.github.io):
+
+- **Overall**: project self-describes as *early stages, not installable* on real devices yet.
+- **vGIC** (`m1n1_windows/src/hv_vgic.c`): substantial implementation (distributor +
+  redistributor emulation, injection via HW list registers). Known limitations stated
+  in their README/code:
+  - no hardware interrupt **deactivation** support
+  - no **maintenance interrupt** support (needed when >8 pending vIRQs overflow the
+    list registers — without it, interrupt storms or lost IRQs under load)
+  - guest writes of invalid data can fire a **host SError** (pre-M3 errata handling
+    incomplete)
+- **PSCI** (`hv_psci.c`, ~59KB): CPU power management for SMP bring-up. A Dec 2025
+  merge landed "SMP and vGIC changes".
+- **vTPM** (`hv_vtpm.c`): stub (~600 bytes) — Windows 11's TPM requirement is
+  unresolved.
+- **UEFI** (`apple_silicon_platforms_mu`): most active repo (commits as of 2026-07).
+  Per its README the stack is further along than the project site suggests: UEFI
+  boots from USB-C mass storage ("not without hacks"), and **winload initializes
+  and creates the RAMdisk but hangs at the bootloader→kernel handoff**. That hang
+  is plausibly interrupt/timer related — i.e., the vGIC gaps below are likely the
+  critical path to first kernel boot.
+- **NT drivers** (`apple_silicon_nt_drivers`): AIC HAL extension focus; updated 2026-04.
+
+## Open gaps = contribution targets
+
+Ranked by (impact × tractability for us):
+
+1. **vGIC maintenance interrupt + deactivation** — well-specified (GICv3 spec +
+   KVM reference implementation), self-contained in `hv_vgic.c`, and blocking
+   real-workload stability. Best first target.
+2. **SError-on-bad-write hardening** — defensive trap handling; smaller, good
+   second patch.
+3. **vTPM** — implement TPM 2.0 CRB interface backed by software TPM (ms-tpm-20-ref);
+   clean-room, spec-driven, no Apple hardware knowledge needed. Could be developed
+   almost entirely in QEMU first.
+4. **ACPI tables** — MADT/GTDT/DBG2/FADT authoring in the Mu firmware for specific
+   board models (each Mac model needs its own tables, like Asahi's per-model DTBs).
+5. **Windows drivers** (later, bigger): Apple NVMe (ANS2 coprocessor + NVMMU/SART),
+   SPI-HID input, USB. Asahi's Linux drivers + docs are the reference.
+
+## What we can do without an M1 Mac in hand
+
+- vGIC logic can be unit-tested against the GICv3 spec and diffed against KVM behavior.
+- vTPM can be developed under QEMU (arm64 guest w/ CRB-mapped TPM).
+- ACPI tables can be validated with `iasl`/`acpica` tooling.
+- Windows driver skeletons build with the WDK on this very machine (x64 → ARM64 cross).
+
+## What requires hardware
+
+- Any actual boot test (m1n1 → Mu → bootmgr) — needs an M1-family Mac we're willing
+  to put in Permissive Security mode, plus a second machine + USB-C cable for the
+  m1n1 proxyclient debug loop.
+- IRQ trace captures of what the Windows HAL really does to the GIC.
+
+## Community
+
+NTASP has a Discord (link on nt-for-asi.github.io) — before building any of the above,
+sync with them there to avoid duplicate work and get current status beyond what's
+public in the repos. Project leads: Arminder Singh (amarioguy), graphine27, zx.

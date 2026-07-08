@@ -1,0 +1,60 @@
+From 9c7f644f943ec42e9ca9b342641d154934fa343d Mon Sep 17 00:00:00 2001
+From: Joseph Sawyer <joseph.sawyer@outlook.com>
+Date: Wed, 8 Jul 2026 14:01:05 -0500
+Subject: [PATCH 1/2] hv_vgic: add missing breaks in chip_id switch in
+ hv_vgicv3_init
+
+The T8103/T8112 case ends with a break, but none of the T600x cases
+do, so every M1 Pro/Max/Ultra and M2 Pro/Max falls through to the
+T6022 assignment and ends up with num_cpus = 24. On a 10-core T6000
+this makes the vGIC set up redistributors for 14 CPUs that do not
+exist and disagree with the MADT the firmware presents.
+---
+ src/hv_vgic.c | 6 ++++++
+ 1 file changed, 6 insertions(+)
+
+diff --git a/src/hv_vgic.c b/src/hv_vgic.c
+index 9f9047a..781d38a 100644
+--- a/src/hv_vgic.c
++++ b/src/hv_vgic.c
+@@ -1825,31 +1825,37 @@ void hv_vgicv3_init(void)
+             redist_base = REDIST_BASE_42_BIT;
+             its_base = ITS_BASE_42_BIT;
+             num_cpus = 8; // cannot assume that we have 10 cores for M1 Pro
++            break;
+         case T6001:
+             dist_base = DIST_BASE_42_BIT;
+             redist_base = REDIST_BASE_42_BIT;
+             its_base = ITS_BASE_42_BIT;
+             num_cpus = 10;
++            break;
+         case T6002:
+             dist_base = DIST_BASE_42_BIT;
+             redist_base = REDIST_BASE_42_BIT;
+             its_base = ITS_BASE_42_BIT;
+             num_cpus = 20;
++            break;
+         case T6020:
+             dist_base = DIST_BASE_42_BIT;
+             redist_base = REDIST_BASE_42_BIT;
+             its_base = ITS_BASE_42_BIT;
+             num_cpus = 10;
++            break;
+         case T6021:
+             dist_base = DIST_BASE_42_BIT;
+             redist_base = REDIST_BASE_42_BIT;
+             its_base = ITS_BASE_42_BIT;
+             num_cpus = 12;
++            break;
+         case T6022:
+             dist_base = DIST_BASE_42_BIT;
+             redist_base = REDIST_BASE_42_BIT;
+             its_base = ITS_BASE_42_BIT;
+             num_cpus = 24;
++            break;
+         // case T6030:
+         // case T6031:
+         // case 0x6032:
+-- 
+2.46.0.windows.1
+
