@@ -32,14 +32,29 @@ Notable reference facts (QEMU 11.0.1):
   back `0xF8`) but 8 at the redistributor IPRIORITYR
 - `GICD_CTLR.DS` reads-as-one with `secure=off`; write-0 ignored
 
-## Stage 2 — replay against hv_vgic.c (not built yet)
+## Stage 2 — replay against hv_vgic.c (working)
 
-Plan: compile `hv_vgic.c`'s MMIO handlers host-side with stubbed
-`mrs`/`msr`/`smp_id`/AIC calls, feed it the same access sequence, and
-diff the values. The trace format above is designed to be replayed
-line-by-line. The ICC_* (RS/WS) lines can't be replayed directly —
-NTASP traps those to `do_iar1`/`do_eoir1`, so the replay tool maps them
-to the corresponding handler calls.
+`replay/` compiles the NTASP `hv_vgic.c` **unmodified** from
+`vendor/m1n1_windows` as a host binary: `shim-include/` fakes the m1n1
+headers (mrs/msr become calls into a sysreg store keyed by register
+name, with ICH_ELRSR computed from LR state; heapblock→calloc;
+hv_map_hook captures the handler pointers), and `replay.c` feeds the
+trace line-by-line, diffing every read. ICC_* lines map to the trap
+handlers NTASP uses (IAR1→`do_iar1`, EOIR1→`do_eoir1`,
+IGRPEN1→`set_igrpen1`, SGI1R→inject like their hv_exc.c trap does);
+other ICC regs are hardware on Apple Silicon and are skipped.
+
+```
+cd replay && make && ./build/replay ../traces/reference.log
+```
+
+Result 2026-07-08 (NTASP main + our patches 0001-0003): 52 checks,
+**9 failures** — all verified in their source and written up as gaps
+#6-#10 in docs/vgic-gap-analysis.md. Highlights: the GICR_WAKER
+handshake can never complete (likely boot-hang), ISENABLER0 writes
+clobber enable + corrupt active state, empty-ack returns 0 instead of
+0x3FF spurious. IIDR/TYPER/PIDR-class mismatches report as INFO
+(implementation-defined), not failures.
 
 Growth areas for the guest: SMP (multiple redistributors, SGI routing,
 IROUTER targeting), LPIs/ITS (NTASP stubs these), priority grouping

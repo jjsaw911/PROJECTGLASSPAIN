@@ -25,11 +25,15 @@
       deactivation still open — belongs with the HW deactivation work below
 - [ ] vGIC: hardware interrupt deactivation path
 - [ ] vGIC: harden guest-bad-write handling (pre-M3 host SError errata)
-- [ ] Conformance harness: trace GICv3 register behavior under QEMU
-      (`-M virt,gic-version=3`) as reference; replay against vGIC logic
-      — stage 1 DONE 2026-07-08 (tools/vgic-conformance: bare-metal guest +
-      committed reference trace, incl. spurious-0x3FF and RPR semantics);
-      stage 2 (host-side replay into hv_vgic.c handlers) still open
+- [x] Conformance harness (tools/vgic-conformance, 2026-07-08): QEMU GICv3
+      reference trace + host-side replay through NTASP's actual hv_vgic.c.
+      52 checks, 9 confirmed failures → gap-analysis #6-#10. Standouts:
+      GICR_WAKER handshake never completes (boot-hang candidate!),
+      ISENABLER0 write clobbers enables and corrupts active state.
+      Grow coverage: SMP/IROUTER, BPR grouping, EOImode=1, LPI stubs
+- [ ] Fix conformance failures upstream: WAKER handshake (#6) first, then
+      ISENABLER set-bits semantics (#7), redist pending/active linkage (#9),
+      GICR ID registers (#10); re-run replay after each
 - [ ] vTPM: TPM 2.0 CRB interface backed by ms-tpm-20-ref (Win11 requirement)
 
 ## Phase 2 — Hardware in hand (M1 Mac available ✓ — this PC is the debug host)

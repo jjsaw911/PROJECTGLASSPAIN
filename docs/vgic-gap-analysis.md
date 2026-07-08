@@ -76,6 +76,40 @@ banking for SMP (line 368/708 — "booting with 1 core atm"), RWP semantics
 (line 271/947), `GICR_ISENABLER0` mirroring (line 1088). Fine for getting the
 timer interrupt working single-core; insufficient for real device interrupts.
 
+## Conformance replay results (2026-07-08)
+
+tools/vgic-conformance replays a QEMU GICv3 trace through their handlers
+(52 checks): **9 failures**, each verified in source. New confirmed defects:
+
+### 6. GICR_WAKER handshake can never complete (boot-hang candidate)
+WAKER is modeled as plain storage (write at hv_vgic.c ~994, read ~1312, reset
+value ChildrenAsleep|ProcessorSleep). When the guest clears ProcessorSleep,
+real hardware clears ChildrenAsleep in response; their emulation just stores
+the written value, so **ChildrenAsleep reads back 1 forever**. Every
+spec-following GIC driver (Linux `gic_enable_redist`, and presumably the
+Windows HAL) polls ChildrenAsleep until it clears → infinite loop. This is a
+plausible direct cause of the bootloader→kernel handoff hang and probably the
+highest-value small fix available.
+
+### 7. GICR_ISENABLER0 write clobbers instead of setting bits — and corrupts ACTIVE state
+The redistributor ISENABLER0 write path stores `*val` directly (~1089), so
+writing 0 disables everything (spec: write-0 is a no-op; ICENABLER clears).
+Worse, the same case copies enabler-derived values into `gicr_isactiver0` /
+`gicr_icactiver0` (~1086) — an interrupt-enable write corrupts active state.
+The distributor path (~376) has the set-bits logic; the redistributor doesn't.
+
+### 8. do_iar1 returns garbage instead of 0x3FF spurious — **confirmed vs QEMU**
+(See task/patch 0004.) QEMU returns 0x3FF on empty-ack; theirs returned 0.
+
+### 9. Redistributor pending/active MMIO state is disconnected from injection
+ISPENDR0 never reflects injected SGIs (QEMU: pending bit visible) and
+ISPENDR writes don't read back. Consequence of register-storage-only
+emulation (gap #5), now concrete and testable.
+
+### 10. GICR ID-register space unhandled → guest fault
+GICR_PIDR2 (offset 0xFFE8) read makes the handler return false → data abort
+into the guest on a standard ID probe. QEMU returns 0x3B (GICv3 arch rev).
+
 ## Suggested contribution order
 
 1. **Bounds-check + pending queue** (fixes silent drop even before maintenance IRQ
