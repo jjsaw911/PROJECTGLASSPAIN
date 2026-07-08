@@ -25,9 +25,15 @@ contributing to the NT for Apple Silicon project (NTASP, github.com/NT-for-ASi).
 
 `patches/0001-*` (missing breaks in vGIC chip switch — T600x got num_cpus=24) and
 `patches/0002-*` (per-CPU SW pending queue fixing silent vIRQ drop when all 8 list
-registers are busy). Status: **written, never compiled** — verify with an
-aarch64 cross-build of vendor/m1n1_windows before proposing upstream. Apply with
+registers are busy). Status: **compile-verified 2026-07-08** on the Mac (native
+build of vendor/m1n1_windows; no warnings in patched regions). Next step before
+proposing upstream: check NTASP Discord for duplicate work. Apply with
 `git am ../../patches/*.patch` inside vendor/m1n1_windows after cloning.
+
+Mac build recipe for m1n1_windows (differs from plain m1n1): brew llvm + lld,
+rustup with `rustup target add aarch64-unknown-none-softfloat` (brew rust lacks
+the target), `git submodule update --init` (rust-fatfs), then
+`PATH="/opt/homebrew/opt/rustup/bin:$PATH" make -j8`.
 
 ## Repo conventions
 

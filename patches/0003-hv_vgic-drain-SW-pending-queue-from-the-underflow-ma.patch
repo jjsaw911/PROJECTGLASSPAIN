@@ -1,0 +1,132 @@
+From b9c884acc413f2264da482f0388917c2775d6b76 Mon Sep 17 00:00:00 2001
+From: jjsaw911 <67763726+jjsaw911@users.noreply.github.com>
+Date: Wed, 8 Jul 2026 14:45:51 -0500
+Subject: [PATCH] hv_vgic: drain SW pending queue from the underflow
+ maintenance IRQ
+
+The per-CPU SW pending queue previously only drained on trapped EOIR
+accesses. Keep ICH_HCR_EL2.UIE set while the queue is non-empty so the
+underflow maintenance interrupt fires when the list registers are nearly
+empty, and refill them from the queue in the maintenance handler before
+the other virq queues (it holds the oldest bumped injections). UIE is
+cleared again once the queue drains so the interrupt stops asserting.
+
+Also name the ICH_HCR_EL2 bits used at init instead of raw BIT()s.
+---
+ src/hv_exc.c  |  5 +++++
+ src/hv_vgic.c | 30 ++++++++++++++++++++++++------
+ src/hv_vgic.h |  4 ++++
+ 3 files changed, 33 insertions(+), 6 deletions(-)
+
+diff --git a/src/hv_exc.c b/src/hv_exc.c
+index 79e0ce0..00b5471 100644
+--- a/src/hv_exc.c
++++ b/src/hv_exc.c
+@@ -1204,6 +1204,11 @@ void hv_exc_irq(struct exc_info *ctx)
+             }
+         }
+ 
++        /* Refill from the overflow queue first: it holds the oldest
++         * injections (bumped when all LRs were busy), and clears
++         * ICH_HCR_EL2.UIE once empty so the underflow interrupt stops. */
++        hv_vgic3_sw_queue_flush();
++
+         while(hv_vgic3_get_free_lr() != -1){
+             virq_t pending;
+             if (!virq_queue_pop(&PERCPU(timer_queue), &pending))
+diff --git a/src/hv_vgic.c b/src/hv_vgic.c
+index 0e328f5..4354bc3 100644
+--- a/src/hv_vgic.c
++++ b/src/hv_vgic.c
+@@ -1605,7 +1605,7 @@ int hv_vgicv3_enable_virtual_interrupts(void)
+     msr(ICH_VMCR_EL2, (BIT(1)));
+     //bit 0 enables the virtual CPU interface registers
+     //AMO/IMO/FMO set by m1n1 on boot
+-    msr(ICH_HCR_EL2, (BIT(0) | BIT(2)));
++    msr(ICH_HCR_EL2, (ICH_HCR_EN | ICH_HCR_LRENPIE));
+ 
+ 
+     return 0;
+@@ -1711,10 +1711,11 @@ void hv_vgic3_write_lr(u32 lr_num, u64 lr_val){
+  * There are only 8 list registers; when all of them hold live virtual
+  * interrupts, further injections have nowhere to go. Instead of dropping
+  * them, park the fully-formed LR value here and move it into a list
+- * register as soon as one frees up. Since IAR/EOIR accesses are trapped,
+- * every guest EOI is a drain opportunity, so queued interrupts are
+- * delivered promptly even without maintenance interrupt support (which
+- * will eventually replace this drain strategy for the underflow case).
++ * register as soon as one frees up. While the queue is non-empty,
++ * ICH_HCR_EL2.UIE is kept set so the underflow maintenance interrupt
++ * fires when the list registers are nearly empty; the maintenance
++ * handler (hv_exc_irq) refills them from this queue. Trapped EOIR
++ * accesses remain a secondary drain opportunity.
+  *
+  * This is a FIFO, not a priority queue: interrupts already in the list
+  * registers are not preempted by a higher-priority queued one. That is a
+@@ -1727,6 +1728,20 @@ static u64 vgic_sw_queue[MAX_CPUS][VGIC_SW_QUEUE_DEPTH];
+ static u32 vgic_sw_queue_head[MAX_CPUS];
+ static u32 vgic_sw_queue_tail[MAX_CPUS];
+ 
++/* Set/clear ICH_HCR_EL2.UIE to match this CPU's queue state, so the
++ * underflow maintenance interrupt only fires while there is something
++ * to refill from. */
++static void hv_vgic3_sw_queue_update_uie(void){
++    int cpu = smp_id();
++    u64 hcr = mrs(ICH_HCR_EL2);
++    if(vgic_sw_queue_head[cpu] != vgic_sw_queue_tail[cpu])
++        hcr |= ICH_HCR_UIE;
++    else
++        hcr &= ~ICH_HCR_UIE;
++    msr(ICH_HCR_EL2, hcr);
++    sysop("isb");
++}
++
+ static bool hv_vgic3_sw_queue_push(u64 lr_val){
+     int cpu = smp_id();
+     u32 next = (vgic_sw_queue_tail[cpu] + 1) % VGIC_SW_QUEUE_DEPTH;
+@@ -1734,6 +1749,7 @@ static bool hv_vgic3_sw_queue_push(u64 lr_val){
+         return false;
+     vgic_sw_queue[cpu][vgic_sw_queue_tail[cpu]] = lr_val;
+     vgic_sw_queue_tail[cpu] = next;
++    hv_vgic3_sw_queue_update_uie();
+     return true;
+ }
+ 
+@@ -1742,16 +1758,18 @@ void hv_vgic3_sw_queue_flush(void){
+     while(vgic_sw_queue_head[cpu] != vgic_sw_queue_tail[cpu]){
+         int free_lr = hv_vgic3_get_free_lr();
+         if(free_lr < 0)
+-            return;
++            break;
+         hv_vgic3_write_lr(free_lr, vgic_sw_queue[cpu][vgic_sw_queue_head[cpu]]);
+         vgic_sw_queue_head[cpu] = (vgic_sw_queue_head[cpu] + 1) % VGIC_SW_QUEUE_DEPTH;
+     }
++    hv_vgic3_sw_queue_update_uie();
+ }
+ 
+ static void hv_vgic3_sw_queue_reset(void){
+     int cpu = smp_id();
+     vgic_sw_queue_head[cpu] = 0;
+     vgic_sw_queue_tail[cpu] = 0;
++    hv_vgic3_sw_queue_update_uie();
+ }
+ 
+ void hv_vgic3_inject_irq(u32 vintid, u8 priority, bool active, bool pending, bool hw_status, u64 hw_irq){
+diff --git a/src/hv_vgic.h b/src/hv_vgic.h
+index a1294aa..aa14201 100644
+--- a/src/hv_vgic.h
++++ b/src/hv_vgic.h
+@@ -194,6 +194,10 @@
+ #define ICH_LR_GRP1                  (1ULL << 60)
+ #define ICH_LR_HW                    (1ULL << 61)
+ 
++#define ICH_HCR_EN                   (1ULL << 0)
++#define ICH_HCR_UIE                  (1ULL << 1)
++#define ICH_HCR_LRENPIE              (1ULL << 2)
++
+ 
+ #define ICH_SGI_IRQMODE_SHIFT        40
+ #define ICH_SGI_IRQMODE_MASK         0x1
+-- 
+2.50.1 (Apple Git-155)
+

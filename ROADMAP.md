@@ -7,16 +7,22 @@
 - [x] Read `hv_vgic.c` injection/ACK/EOI paths → see docs/vgic-gap-analysis.md
       (found: silent IRQ drop on LR overflow at hv_vgic.c:1726, no maintenance
       IRQ handling, trap-based EOI without HW deactivation)
-- [ ] Set up build env (WSL2 or Docker) and get `m1n1_windows` compiling
+- [x] Set up build env and get `m1n1_windows` compiling (done natively on the
+      Mac 2026-07-08: brew llvm+lld, rustup w/ aarch64-unknown-none-softfloat,
+      `git submodule update --init`; WSL2 on the PC still open if needed)
 
 ## Phase 1 — First contributions (software-only, no Mac required)
 - [x] Patch 1 (patches/0001): missing `break`s in vGIC chip switch — T600x chips
-      all got num_cpus=24 (written, NOT yet compiled — needs WSL toolchain)
+      all got num_cpus=24 (compile-verified on Mac 2026-07-08)
 - [x] Patch 2 (patches/0002): per-CPU SW pending queue fixes silent vIRQ drop
-      when all 8 LRs busy; drains on trapped EOI (written, NOT yet compiled)
-- [ ] Build env: WSL2 + aarch64-linux-gnu-gcc → compile-verify both patches
-- [ ] vGIC: implement maintenance interrupt handling (move queue drain to
-      underflow maintenance IRQ; ICH_HCR_EL2.LRENPIE is already set at line 1608)
+      when all 8 LRs busy; drains on trapped EOI (compile-verified on Mac 2026-07-08)
+- [x] Compile-verify both patches (done — native Mac build; warnings in patched
+      regions: none. Pre-existing bug spotted: do_iar1 `u8 found_lr = -1`
+      tautological compare → bogus INTID instead of 0x3FF spurious; patch 0003 TBD)
+- [x] vGIC: maintenance interrupt handling (patches/0003, 2026-07-08): UIE set
+      while SW queue non-empty, maintenance handler drains queue into freed LRs,
+      UIE cleared when empty. Compile-verified. EOIcount/LRENPIE bookkeeping for
+      deactivation still open — belongs with the HW deactivation work below
 - [ ] vGIC: hardware interrupt deactivation path
 - [ ] vGIC: harden guest-bad-write handling (pre-M3 host SError errata)
 - [ ] Conformance harness: trace GICv3 register behavior under QEMU
