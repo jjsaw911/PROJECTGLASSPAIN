@@ -51,3 +51,15 @@ QEMU can stand in for parts of the stack:
 - Project Mu firmware logic and the vTPM can be exercised under QEMU too.
 
 This lets us produce meaningful patches before any hardware arrives.
+
+## Asahi dev-install gotcha (2026-07-08, learned the hard way)
+
+Delete Time Machine local snapshots BEFORE running the installer resize:
+`tmutil listlocalsnapshots / && tmutil deletelocalsnapshots /` (or per-date).
+Snapshots do not just limit how far APFS can shrink - they make the shrink
+extremely slow (transaction-bound extent relocation; ~1hr at 72% on a 1TB
+SSD with ~30GB of snapshots, vs minutes without). The installer warns about
+size, not speed. Also: GitHub rate limiting can corrupt the installer
+installer_data.json download (bootstrap curl lacks -f, saves the 429 page);
+fix: fetch via https://cdn.jsdelivr.net/gh/AsahiLinux/asahi-installer-data@prod/data/installer_data.json
+and relaunch with: cd /private/tmp/asahi-install && caffeinate -dis sudo -E ./install.sh
