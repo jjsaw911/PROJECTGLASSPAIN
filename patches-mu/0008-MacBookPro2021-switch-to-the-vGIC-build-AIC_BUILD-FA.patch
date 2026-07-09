@@ -1,0 +1,30 @@
+From 1413bd355fcaf37ac02f4ea808050ed27e2eee4a Mon Sep 17 00:00:00 2001
+From: Joseph Sawyer <joseph.sawyer@outlook.com>
+Date: Wed, 8 Jul 2026 21:47:54 -0500
+Subject: [PATCH 8/8] MacBookPro2021: switch to the vGIC build
+ (AIC_BUILD=FALSE)
+
+With the ArmGicArchLib override fixed, the GIC configuration builds. This
+firmware expects the GICv3 presented by m1n1_windows' hypervisor (dist
+0x5000000000 / redist 0x5100000000, 8 CPUs on T6000) and is intended to run
+as an HV guest - do not direct-boot it on bare AIC hardware.
+---
+ Platform/MacBookPro2021Pkg/MacBookPro2021.dsc | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/Platform/MacBookPro2021Pkg/MacBookPro2021.dsc b/Platform/MacBookPro2021Pkg/MacBookPro2021.dsc
+index a376200..959eb05 100644
+--- a/Platform/MacBookPro2021Pkg/MacBookPro2021.dsc
++++ b/Platform/MacBookPro2021Pkg/MacBookPro2021.dsc
+@@ -32,7 +32,7 @@
+   SKUID_IDENTIFIER               = DEFAULT
+   FLASH_DEFINITION               = MacBookPro2021Pkg/MacBookPro2021.fdf
+   SECURE_BOOT_ENABLE             = FALSE #disable secure boot for now
+-  AIC_BUILD                      = TRUE # AIC build (buildable); vGIC path (FALSE) blocked upstream by missing ArmGicArchLib
++  AIC_BUILD                      = FALSE # vGIC build: GIC presented by m1n1_windows' hypervisor (required for Windows)
+   NETWORK_TLS_ENABLE             = TRUE
+ 
+ 
+-- 
+2.50.1 (Apple Git-155)
+

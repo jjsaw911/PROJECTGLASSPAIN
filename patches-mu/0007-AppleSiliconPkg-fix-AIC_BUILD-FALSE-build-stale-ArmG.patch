@@ -1,0 +1,62 @@
+From 1b1b1006843bbbe39471d56e190b7bef18386856 Mon Sep 17 00:00:00 2001
+From: Joseph Sawyer <joseph.sawyer@outlook.com>
+Date: Wed, 8 Jul 2026 21:47:49 -0500
+Subject: [PATCH 7/8] AppleSiliconPkg: fix AIC_BUILD=FALSE build (stale
+ ArmGicArchLib override)
+
+The GIC component entry carried a module-scoped LibraryClasses override
+pointing at AppleSiliconPkg/Library/ArmGicArchLib/ArmGicArchLib.inf, which
+does not exist in the tree, so every AIC_BUILD=FALSE (vGIC) build failed
+during DSC processing. Current ArmPkg's ArmGicDxe no longer consumes
+ArmGicArchLib at all - GICv2/v3 dispatch happens inside the driver - so the
+override (and the commented-out ArmGicLib/ArmGicArchLib LibraryClasses
+entries, per the file's own TODO) can simply be removed.
+
+This also un-breaks MacBookProEarly2023, which ships AIC_BUILD=FALSE by
+default.
+---
+ .../AppleSiliconPkg/AppleSiliconPkg.dsc.inc   | 20 +++++++++----------
+ 1 file changed, 10 insertions(+), 10 deletions(-)
+
+diff --git a/Silicon/Apple/AppleSiliconPkg/AppleSiliconPkg.dsc.inc b/Silicon/Apple/AppleSiliconPkg/AppleSiliconPkg.dsc.inc
+index 57f2120..b0e50a4 100644
+--- a/Silicon/Apple/AppleSiliconPkg/AppleSiliconPkg.dsc.inc
++++ b/Silicon/Apple/AppleSiliconPkg/AppleSiliconPkg.dsc.inc
+@@ -202,13 +202,11 @@
+   #ArmDisassemblerLib|ArmPkg/Library/ArmDisassemblerLib/ArmDisassemblerLib.inf
+ !if $(AIC_BUILD) == FALSE
+   #
+-  # Recent EDK2 releases have integrated both of these into the ArmGicDxe driver, so
+-  # the definitions are no longer necessary. The AIC driver will need to go into the same direction soon.
++  # Recent EDK2 releases have integrated ArmGicLib/ArmGicArchLib into the
++  # ArmGicDxe driver (GICv2/v3 dispatch happens inside the driver now), so no
++  # GIC library assignments are needed here. The AIC driver will need to go
++  # into the same direction soon (merge AppleAicLib into AppleAicDxe).
+   #
+-  # TODO: remove definitions of ArmGicLib/ArmGicArchLib, merge AppleAicLib into AppleAicDxe.
+-  #
+-  #ArmGicLib  |ArmPkg/Drivers/ArmGic/ArmGicLib.inf
+-  #ArmGicArchLib|AppleSiliconPkg/Library/ArmGicArchLib/ArmGicArchLib.inf
+ !else
+   AppleAicLib  |AppleSiliconPkg/Drivers/AppleAicDxe/AppleAicLib.inf
+ !endif
+@@ -586,10 +584,12 @@
+   ArmPkg/Drivers/CpuDxe/CpuDxe.inf
+   ArmPkg/Drivers/TimerDxe/TimerDxe.inf
+ !if $(AIC_BUILD) == FALSE
+-  ArmPkg/Drivers/ArmGicDxe/ArmGicDxe.inf {
+-    <LibraryClasses>
+-	  ArmGicArchLib|AppleSiliconPkg/Library/ArmGicArchLib/ArmGicArchLib.inf
+-  }
++  #
++  # ArmGicDxe no longer consumes ArmGicArchLib (v2/v3 dispatch is built into
++  # the driver); the previous module-scoped override pointed at an INF that
++  # does not exist in this tree and broke the AIC_BUILD=FALSE build entirely.
++  #
++  ArmPkg/Drivers/ArmGicDxe/ArmGicDxe.inf
+ !else
+   AppleSiliconPkg/Drivers/AppleAicDxe/AppleAicDxe.inf
+ !endif
+-- 
+2.50.1 (Apple Git-155)
+

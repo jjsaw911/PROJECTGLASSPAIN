@@ -108,3 +108,10 @@ for early DEBUG output. Real fix needs Mu serial output - m1n1 USB proxyclient
 from this Mac, or boot Mu under m1n1 HV mode so the guest console is trapped
 and forwarded over USB. AIC_BUILD=TRUE (default) so this FD targets the AIC,
 not the vGIC - vGIC patches not yet exercised by this specific boot.
+
+**Update, same night:** blocker #1 is FIXED — the ArmGicArchLib override was
+stale (modern ArmGicDxe folds the lib in); removing it un-breaks the vGIC
+build tree-wide (also fixes MacBookProEarly2023 which defaults to FALSE).
+First vGIC firmware built: patches-mu/0007. Blocker #2 shrank: the guest
+launch is the standard Asahi m1n1-under-HV pattern (guest = m1n1.macho + fd +
+dtb via run_guest.py), no XNU glue needed. See docs/pc-proxyclient-setup.md.

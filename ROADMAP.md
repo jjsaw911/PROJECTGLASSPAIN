@@ -40,6 +40,18 @@
       registers (#10)
 - [ ] vTPM: TPM 2.0 CRB interface backed by ms-tpm-20-ref (Win11 requirement)
 
+## Phase 1.5 — Firmware unblocked (2026-07-08, late night)
+- [x] **First-ever build of NTASP's Windows-capable (vGIC) firmware**: the
+      AIC_BUILD=FALSE path was broken tree-wide by a stale ArmGicArchLib
+      override (nonexistent INF); modern ArmGicDxe needs no such lib. Fixed
+      (patches-mu/0007), MacBookPro2021Pkg flipped to vGIC (patches-mu/0008).
+      Full j316s port stack exported as patches-mu/0001-0008
+- [x] Tether kit assembled (build/glasspain-tether-kit.zip): patched
+      m1n1.macho + vGIC fd.gz + j316s dtb + PC guide
+      (docs/pc-proxyclient-setup.md). Guest launch = standard Asahi pattern
+      (run_guest.py -a fd.gz -a dtb m1n1.macho); vGIC confirmed compiled into
+      our m1n1 (ENABLE_VGIC_MODULE, hv.c:106)
+
 ## Phase 2 — Hardware in hand (M1 Mac available ✓ — this PC is the debug host)
 - [x] UEFI firmware builds (2026-07-08): tools/uefi-build Docker recipe (x86_64
       container; Mu has no macOS/ARM64 BaseTools, mono NuGet crashes under

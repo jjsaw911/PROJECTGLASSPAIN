@@ -1,0 +1,44 @@
+From 2ef426e0ce500963a18ee80b4f58c48cff17ac55 Mon Sep 17 00:00:00 2001
+From: Joseph Sawyer <joseph.sawyer@outlook.com>
+Date: Wed, 8 Jul 2026 21:17:49 -0500
+Subject: [PATCH 5/8] MacBookPro2021/T600X: fix FD base address for T6000 RAM
+ map
+
+FD was linked at 0x830000000 (T8103 RAM base, inherited from the
+MacBookProLate2020 template). T6000 RAM starts at 0x10000000000, so the
+firmware set up memory against a nonexistent address and faulted at SEC
+entry (instant reset loop on real j316s hardware). Use 0x10030000000 to
+match the native T600X MacStudio2022 platform. Also drop the T8103
+TouchBar ACPI table pulled in by the template.
+
+With this, m1n1 boots fully and hands off to the firmware on real
+hardware (screen blanks at handoff); Mu produces no display output yet.
+---
+ Platform/MacBookPro2021Pkg/MacBookPro2021.fdf | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/Platform/MacBookPro2021Pkg/MacBookPro2021.fdf b/Platform/MacBookPro2021Pkg/MacBookPro2021.fdf
+index ed8f86e..3ff048a 100644
+--- a/Platform/MacBookPro2021Pkg/MacBookPro2021.fdf
++++ b/Platform/MacBookPro2021Pkg/MacBookPro2021.fdf
+@@ -27,7 +27,7 @@
+ ################################################################################
+ 
+ [FD.J316SMacBookPro2021_EFI]
+-BaseAddress   = 0x830000000|gArmTokenSpaceGuid.PcdFdBaseAddress  # Desired address of firmware (will always be loaded from RAM)
++BaseAddress   = 0x10030000000|gArmTokenSpaceGuid.PcdFdBaseAddress  # Desired address of firmware (will always be loaded from RAM)
+ Size          = 0x00001E00000|gArmTokenSpaceGuid.PcdFdSize         # The size in bytes
+ ErasePolarity = 1
+ 
+@@ -227,7 +227,7 @@ FvNameGuid         = 84c90f2e-22a5-4c84-a199-a17f7ea7cf6d
+   INF MdeModulePkg/Universal/Acpi/BootGraphicsResourceTableDxe/BootGraphicsResourceTableDxe.inf
+   INF RuleOverride=ACPITABLE AppleSiliconPkg/AcpiTables/GenericAcpiTables.inf
+   INF RuleOverride=ACPITABLE MacBookPro2021Pkg/AcpiTables/DeviceAcpiTables.inf
+-  INF RuleOverride=ACPITABLE MacBookProTouchBarFamilyPkg/AcpiTables/DeviceFamilyAcpiTables.inf
++  #INF RuleOverride=ACPITABLE MacBookProTouchBarFamilyPkg/AcpiTables/DeviceFamilyAcpiTables.inf (T8103 TouchBar leftover - not for j316s)
+   INF RuleOverride=ACPITABLE T600XFamilyPkg/AcpiTables/CPUAcpiTables.inf
+   #
+   # SMBIOS Support
+-- 
+2.50.1 (Apple Git-155)
+

@@ -1,7 +1,7 @@
 From e1c1f784f7fe2c7f484c67575cbd084225e9830e Mon Sep 17 00:00:00 2001
 From: jjsaw911 <joseph.sawyer@outlook.com>
 Date: Wed, 8 Jul 2026 17:15:47 -0500
-Subject: [PATCH 1/4] T600XFamilyPkg: fix MemoryInitPeiLib package reference
+Subject: [PATCH 1/8] T600XFamilyPkg: fix MemoryInitPeiLib package reference
  (T602X -> T600X)
 
 The inf referenced T602XFamilyPkg.dec, so T600XFamilyVirtualMemoryMapDefines.h

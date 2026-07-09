@@ -1,7 +1,7 @@
 From b4153f8218edb15d325154878a1c7d33ef44b23b Mon Sep 17 00:00:00 2001
 From: jjsaw911 <joseph.sawyer@outlook.com>
 Date: Wed, 8 Jul 2026 17:16:39 -0500
-Subject: [PATCH 3/4] T600XFamilyPkg: add j316s (MacBook Pro 16-inch 2021)
+Subject: [PATCH 3/8] T600XFamilyPkg: add j316s (MacBook Pro 16-inch 2021)
  device tree
 
 t6000.dtsi assembles the single-die SoC from the existing t600x dtsi set
