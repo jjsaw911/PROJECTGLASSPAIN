@@ -61,3 +61,24 @@ Ranked by (impact × tractability for us):
 NTASP has a Discord (link on nt-for-asi.github.io) — before building any of the above,
 sync with them there to avoid duplicate work and get current status beyond what's
 public in the repos. Project leads: Arminder Singh (amarioguy), graphine27, zx.
+
+## First real-hardware boot of custom payload (2026-07-08)
+
+Blessed build/m1n1-uefi-j316s.bin on the A2485 (j316s) via the Asahi stub's
+step2/kmutil. Captured the m1n1 log by slow-mo video (docs/first-boot-m1n1-log-2026-07-08.jpg).
+
+**Works on bare metal:** our patched m1n1 (commit 7844aaf = patch 0006, all
+0001-0006 vGIC fixes in), Running in EL2, T6000 NCC/MMU/AIC2 init, display
+3456x2234, `Devicetree compatible value: apple,j316s` (our DTB matched),
+`Found a gzip compressed payload ... Uncompressing...` (our Project Mu FD).
+
+**Fails:** immediately after m1n1 uncompresses and hands off to the Project Mu
+payload - no firmware output, machine resets → boot loop. Failure is isolated
+to Project Mu's earliest execution (SEC/PEI) or the m1n1→Mu handoff.
+
+Next-debug candidates: FD/FV base-address vs m1n1 load address (position
+dependence), exception-level expectation at SEC entry (m1n1 is EL2), UART base
+for early DEBUG output. Real fix needs Mu serial output - m1n1 USB proxyclient
+from this Mac, or boot Mu under m1n1 HV mode so the guest console is trapped
+and forwarded over USB. AIC_BUILD=TRUE (default) so this FD targets the AIC,
+not the vGIC - vGIC patches not yet exercised by this specific boot.
