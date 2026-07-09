@@ -63,3 +63,12 @@ size, not speed. Also: GitHub rate limiting can corrupt the installer
 installer_data.json download (bootstrap curl lacks -f, saves the 429 page);
 fix: fetch via https://cdn.jsdelivr.net/gh/AsahiLinux/asahi-installer-data@prod/data/installer_data.json
 and relaunch with: cd /private/tmp/asahi-install && caffeinate -dis sudo -E ./install.sh
+
+## Glasspain UEFI environment install (2026-07-08, A2485)
+
+Asahi installer "UEFI environment only" into 61.7GB free space, volume name Glasspain:
+- APFS VGID: REDACTED-VGID
+- EFI PARTUUID: REDACTED-PARTUUID
+
+These identify the stub volume/ESP for kmutil configure-boot when swapping in
+the custom m1n1_windows+UEFI payload (build/m1n1-uefi-j316s.bin).
