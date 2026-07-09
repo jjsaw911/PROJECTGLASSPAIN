@@ -1,5 +1,31 @@
 # Status and gaps (assessed 2026-07-08)
 
+## First real-hardware boot (2026-07-08, A2485 j316s/T6000)
+
+iBoot → our patched m1n1_windows (patches 0001-0006) boots fully on the real
+M1 Pro (all 10 CPUs, ISP, FDT prep) → hands off to our from-source j316s
+Project Mu UEFI (`Platform/MacBookPro2021Pkg`, AIC build). The **AIC build**
+(`AIC_BUILD=TRUE`) crashes in early SEC/PEI (reset loop, no display output;
+diagnosed via slo-mo video — no serial cable yet). Fixed en route: FD base
+`0x830000000`→`0x10030000000` (was a T8103 leftover; T6000 RAM base is
+`0x10000000000`), which took us from instant-reset to a full m1n1 boot + handoff.
+
+**Two hard blockers found on the path to Windows:**
+
+1. **The vGIC firmware build is incomplete upstream.** `AIC_BUILD=FALSE` (the
+   only path that presents Windows a GIC and exercises our vGIC patches)
+   references `AppleSiliconPkg/Library/ArmGicArchLib/ArmGicArchLib.inf`, which
+   **does not exist** in NTASP's tree (see `AppleSiliconPkg.dsc.inc:591`; the
+   `:208` comment marks it as in-flux TODO). So NTASP's Windows-capable firmware
+   has never been built. Contribution target: provide `ArmGicArchLib` (or adapt
+   to modern `ArmGicDxe` which folds it in), pointed at the vGIC PCD bases.
+2. **Guest-boot is Apple/XNU-oriented in the proxyclient.** `run_guest.py` +
+   `hv.load_raw` set up SEPFW/TrustCache/ADT/bootargs (XNU protocol); there is no
+   turnkey UEFI-guest launch. Booting Mu as an HV guest with the vGIC needs
+   NTASP-specific glue (best sourced from their Discord). Also requires the
+   Windows PC as a tethered proxyclient host (USB-C) — the vGIC path can only be
+   driven/observed that way, which also solves the no-serial blindness.
+
 ## What exists today (NTASP)
 
 From their repos and site (nt-for-asi.github.io):
