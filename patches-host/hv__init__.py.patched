@@ -2104,9 +2104,14 @@ class HV(Reloadable):
                 _limit = _b
             _cout += 16
         _limit = min(_limit, self.u.ba.video.base)
-        _steal_pa = align_down(_limit - _gap_size)
+        # Steal from the MIDDLE of usable high RAM, not the top: the guest m1n1
+        # allocates from the bottom (near phys_base) and the UEFI firmware from
+        # the top (down from just below the carveouts). The middle is untouched.
+        # (run6 stole from the top and collided with a firmware memcpy at
+        # 0x103cd688000, ~2.5MB below the carveout.)
+        _steal_pa = align_down((phys_base + _limit - _gap_size) // 2)
         print(f"GLASSPAIN: filling low-RAM gap [{_gap_base:#x}..{_gap_base+_gap_size:#x}) "
-              f"<- stolen phys [{_steal_pa:#x}..{_steal_pa+_gap_size:#x})")
+              f"<- stolen phys [{_steal_pa:#x}..{_steal_pa+_gap_size:#x}) (mid-RAM)")
         self.del_tracer(irange(_steal_pa, _gap_size), "RAM-HIGH")
         self.map_hw(_gap_base, _steal_pa, _gap_size)
 
