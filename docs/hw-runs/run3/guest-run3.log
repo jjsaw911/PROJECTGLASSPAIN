@@ -1,0 +1,668 @@
+# PT[200000000:23d29c044] -> HW:HW
+# PT[23d29c044:23d29c048] -> RESERVED PMGR HACK
+# PT[23d29c048:23d29c05c] -> HW:HW
+# PT[23d29c05c:23d29c060] -> RESERVED PMGR HACK
+# PT[23d29c060:28e0801d8] -> HW:HW
+# PT[28e0801d8:28e0801dc] -> RESERVED PMGR HACK
+# PT[28e0801dc:28e0801f0] -> HW:HW
+# PT[28e0801f0:28e0801f4] -> RESERVED PMGR HACK
+# PT[28e0801f4:28e080200] -> HW:HW
+# PT[28e080200:28e080204] -> RESERVED PMGR HACK
+# PT[28e080204:28e080218] -> HW:HW
+# PT[28e080218:28e08021c] -> RESERVED PMGR HACK
+# PT[28e08021c:28e080238] -> HW:HW
+# PT[28e080238:28e08023c] -> RESERVED PMGR HACK
+# PT[28e08023c:28e0d4000] -> HW:HW
+# PT[28e0d4000:28e0d4020] -> RESERVED CPU_START
+# PT[28e0d4020:28e580148] -> HW:HW
+# PT[28e580148:28e58014c] -> RESERVED PMGR HACK
+# PT[28e58014c:28e580150] -> HW:HW
+# PT[28e580150:28e580154] -> RESERVED PMGR HACK
+# PT[28e580154:28e580160] -> HW:HW
+# PT[28e580160:28e580164] -> RESERVED PMGR HACK
+# PT[28e580164:28e580180] -> HW:HW
+# PT[28e580180:28e580184] -> RESERVED PMGR HACK
+# PT[28e580184:28e580230] -> HW:HW
+# PT[28e580230:28e580234] -> RESERVED PMGR HACK
+# PT[28e580234:28e580240] -> HW:HW
+# PT[28e580240:28e580244] -> RESERVED PMGR HACK
+# PT[28e580244:292280088] -> HW:HW
+# PT[292280088:29228008c] -> RESERVED PMGR HACK
+# PT[29228008c:2922800d0] -> HW:HW
+# PT[2922800d0:2922800d4] -> RESERVED PMGR HACK
+# PT[2922800d4:39b200000] -> HW:HW
+# PT[39b200000:39b204000] -> RESERVED VUART
+# PT[39b204000:1680000000] -> HW:HW
+# PT[10000000000:10002030000] -> HW:RAM-LOW
+# PT[10040890000:103cd8e8000] -> HW:RAM-HIGH
+# PT[103cd8e8000:103cf4f8000] -> *UNMAPPED*
+# PT[103cf4f8000:103da658000] -> HW:RAM-HIGH
+# PT[103da658000:103ffe58000] -> *UNMAPPED*
+# PT[103ffe58000:10400000000] -> HW:RAM-HIGH
+# [cpu0] Pass: msr OSLAR_EL1, x8 = 0 (OK) (OSLAR_EL1)
+# [cpu0] Pass: mrs x8, HID5_EL1 = 2082df50f700df12 (HID5_EL1)
+# [cpu0] Pass: msr HID5_EL1, x8 = 2082df50f700df12 (OK) (HID5_EL1)
+# [cpu0] Pass: mrs x8, EHID9_EL1 = 600000811 (EHID9_EL1)
+# [cpu0] Pass: msr EHID9_EL1, x8 = 600000811 (OK) (EHID9_EL1)
+# [cpu0] Pass: mrs x8, EHID10_EL1 = 3000528002788 (EHID10_EL1)
+# [cpu0] Pass: msr EHID10_EL1, x8 = 3000528002788 (OK) (EHID10_EL1)
+# [cpu0] Pass: mrs x8, EHID20_EL1 = 618100 (EHID20_EL1)
+# [cpu0] Pass: msr EHID20_EL1, x8 = 618100 (OK) (EHID20_EL1)
+# [cpu0] Pass: mrs x8, EHID20_EL1 = 618100 (EHID20_EL1)
+# [cpu0] Pass: msr EHID20_EL1, x8 = 618100 (OK) (EHID20_EL1)
+# [cpu0] Pass: mrs x8, EHID20_EL1 = 618100 (EHID20_EL1)
+# [cpu0] Pass: msr EHID20_EL1, x8 = 618100 (OK) (EHID20_EL1)
+# [cpu0] Pass: mrs x8, ACC_CFG_EL1 = d (ACC_CFG_EL1)
+# [cpu0] Skip: msr ACC_CFG_EL1, x8 = d
+# [cpu0] PMGR R 28e580180+0:32 = 0xf0000ff -> 0xf0000ff
+# [cpu0] PMGR R 28e0801d8+0:32 = 0xf0000ff -> 0xf0000ff
+# [cpu0] PMGR R 28e0801f0+0:32 = 0xf0000ff -> 0xf0000ff
+# [cpu0] PMGR R 28e0801d8+0:32 = 0xf0000ff -> 0xf0000ff
+# [cpu0] PMGR R 28e0801d8+0:32 = 0xf0000ff -> 0xf0000ff
+# [cpu0] PMGR R 28e080200+0:32 = 0xf0000ff -> 0xf0000ff
+# [cpu0] PMGR R 28e0801f0+0:32 = 0xf0000ff -> 0xf0000ff
+# [cpu0] PMGR R 28e080200+0:32 = 0xf0000ff -> 0xf0000ff
+# [cpu0] PMGR R 28e080218+0:32 = 0xf0000ff -> 0xf0000ff
+# [cpu0] PMGR R 28e080200+0:32 = 0xf0000ff -> 0xf0000ff
+# [cpu0] PMGR R 28e080200+0:32 = 0xf0000ff -> 0xf0000ff
+# [cpu0] PMGR R 28e080238+0:32 = 0xff -> 0xff
+# [cpu0] PMGR R 28e080218+0:32 = 0xf0000ff -> 0xf0000ff
+# [cpu0] PMGR R 28e080218+0:32 = 0xf0000ff -> 0xf0000ff
+# [cpu0] PMGR R 28e0801d8+0:32 = 0xf0000ff -> 0xf0000ff
+# [cpu0] PMGR R 28e0801d8+0:32 = 0xf0000ff -> 0xf0000ff
+# [cpu0] PMGR R 28e080218+0:32 = 0xf0000ff -> 0xf0000ff
+# [cpu0] PMGR R 28e080218+0:32 = 0xf0000ff -> 0xf0000ff
+# [cpu0] PMGR R 28e580148+0:32 = 0xf0000ff -> 0xf0000ff
+# [cpu0] PMGR R 28e0801d8+0:32 = 0xf0000ff -> 0xf0000ff
+# [cpu0] PMGR R 28e580150+0:32 = 0xf0000ff -> 0xf0000ff
+# [cpu0] PMGR R 28e580148+0:32 = 0xf0000ff -> 0xf0000ff
+# [cpu0] PMGR R 28e580150+0:32 = 0xf0000ff -> 0xf0000ff
+# [cpu0] PMGR R 28e580160+0:32 = 0xf0000ff -> 0xf0000ff
+# [cpu0] PMGR R 28e580150+0:32 = 0xf0000ff -> 0xf0000ff
+# [cpu0] PMGR R 28e580180+0:32 = 0xf0000ff -> 0xf0000ff
+# [cpu0] PMGR R 28e580160+0:32 = 0xf0000ff -> 0xf0000ff
+# [cpu0] PMGR R 28e580180+0:32 = 0xf0000ff -> 0xf0000ff
+# [cpu0] PMGR R 28e580180+0:32 = 0xf0000ff -> 0xf0000ff
+# [cpu0] PMGR R 28e580180+0:32 = 0xf0000ff -> 0xf0000ff
+# [cpu0] PMGR R 28e580180+0:32 = 0xf0000ff -> 0xf0000ff
+# [cpu0] PMGR R 28e580180+0:32 = 0xf0000ff -> 0xf0000ff
+# [cpu0] PMGR R 28e580180+0:32 = 0xf0000ff -> 0xf0000ff
+# [cpu0] PMGR R 28e580180+0:32 = 0xf0000ff -> 0xf0000ff
+# [cpu0] PMGR R 28e580180+0:32 = 0xf0000ff -> 0xf0000ff
+# [cpu0] PMGR R 28e580180+0:32 = 0xf0000ff -> 0xf0000ff
+# [cpu0] PMGR R 28e580180+0:32 = 0xf0000ff -> 0xf0000ff
+# [cpu0] PMGR R 28e580180+0:32 = 0xf0000ff -> 0xf0000ff
+# [cpu0] PMGR R 28e580180+0:32 = 0xf0000ff -> 0xf0000ff
+# [cpu0] PMGR R 28e580180+0:32 = 0xf0000ff -> 0xf0000ff
+# [cpu0] PMGR R 28e580180+0:32 = 0xf0000ff -> 0xf0000ff
+# [cpu0] PMGR R 28e580180+0:32 = 0xf0000ff -> 0xf0000ff
+# [cpu0] PMGR R 28e580180+0:32 = 0xf0000ff -> 0xf0000ff
+# [cpu0] PMGR R 28e580230+0:32 = 0xff -> 0xff
+# [cpu0] PMGR R 28e580180+0:32 = 0xf0000ff -> 0xf0000ff
+# [cpu0] PMGR R 28e580230+0:32 = 0xff -> 0xff
+# [cpu0] PMGR R 28e580240+0:32 = 0xff -> 0xff
+# [cpu0] PMGR R 28e580230+0:32 = 0xff -> 0xff
+# [cpu0] PMGR R 28e580230+0:32 = 0xff -> 0xff
+# [cpu0] PMGR R 292280088+0:32 = 0xff -> 0xff
+# [cpu0] PMGR R 2922800d0+0:32 = 0xff -> 0xff
+# [cpu0] PMGR R 292280088+0:32 = 0xff -> 0xff
+# [cpu0] PMGR R 28e080238+0:32 = 0xff -> 0xff
+# [cpu0] CPUSTART W 28e0d4000+4:32 = 0x2
+# [cpu0] CPUSTART W 28e0d4000+8:32 = 0x2
+# [cpu0] Starting guest secondary 0:0:1
+# [cpu0]  CPU #1: RVBAR = 0x10041958000
+# [cpu0] PT[23d29c044:23d29c048] -> RESERVED PMGR HACK
+# [cpu0] PT[23d29c048:23d29c04c] -> RESERVED CPU STATE HACK
+# [cpu1] Pass: msr OSLAR_EL1, x8 = 0 (OK) (OSLAR_EL1)
+# [cpu1] Pass: mrs x8, HID5_EL1 = 2082df50f700df12 (HID5_EL1)
+# [cpu1] Pass: msr HID5_EL1, x8 = 2082df50f700df12 (OK) (HID5_EL1)
+# [cpu1] Pass: mrs x8, EHID9_EL1 = 600000811 (EHID9_EL1)
+# [cpu1] Pass: msr EHID9_EL1, x8 = 600000811 (OK) (EHID9_EL1)
+# [cpu1] Pass: mrs x8, EHID10_EL1 = 3000528002788 (EHID10_EL1)
+# [cpu1] Pass: msr EHID10_EL1, x8 = 3000528002788 (OK) (EHID10_EL1)
+# [cpu1] Pass: mrs x8, EHID20_EL1 = 618100 (EHID20_EL1)
+# [cpu1] Pass: msr EHID20_EL1, x8 = 618100 (OK) (EHID20_EL1)
+# [cpu1] Pass: mrs x8, EHID20_EL1 = 618100 (EHID20_EL1)
+# [cpu1] Pass: msr EHID20_EL1, x8 = 618100 (OK) (EHID20_EL1)
+# [cpu1] Pass: mrs x8, EHID20_EL1 = 618100 (EHID20_EL1)
+# [cpu1] Pass: msr EHID20_EL1, x8 = 618100 (OK) (EHID20_EL1)
+# [cpu1] Pass: mrs x8, ACC_CFG_EL1 = d (ACC_CFG_EL1)
+# [cpu1] Skip: msr ACC_CFG_EL1, x8 = d
+# [cpu0] CPUSTART W 28e0d4000+4:32 = 0x10
+# [cpu0] CPUSTART W 28e0d4000+c:32 = 0x1
+# [cpu0] Starting guest secondary 0:1:0
+# [cpu0]  CPU #2: RVBAR = 0x10041958000
+# [cpu0] PT[23d29c044:23d29c048] -> RESERVED PMGR HACK
+# [cpu0] PT[23d29c048:23d29c04c] -> RESERVED CPU STATE HACK
+# [cpu2] Pass: msr OSLAR_EL1, x8 = 0 (OK) (OSLAR_EL1)
+# [cpu2] Pass: mrs x8, HID13_EL1 = c332200211010205 (HID13_EL1)
+# [cpu2] Pass: msr HID13_EL1, x9 = c332200211010205 (OK) (HID13_EL1)
+# [cpu2] Pass: mrs x8, HID14_EL1 = 500000bb8 (HID14_EL1)
+# [cpu2] Pass: msr HID14_EL1, x8 = 500000bb8 (OK) (HID14_EL1)
+# [cpu2] Pass: mrs x8, HID0_EL1 = 10002990120e0e00 (HID0_EL1)
+# [cpu2] Pass: msr HID0_EL1, x8 = 10002990120e0e00 (OK) (HID0_EL1)
+# [cpu2] Pass: mrs x8, HID1_EL1 = 1440000002000000 (HID1_EL1)
+# [cpu2] Pass: msr HID1_EL1, x8 = 1440000002000000 (OK) (HID1_EL1)
+# [cpu2] Pass: mrs x8, HID3_EL1 = 4180000cf8001fe0 (HID3_EL1)
+# [cpu2] Pass: msr HID3_EL1, x8 = 4180000cf8001fe0 (OK) (HID3_EL1)
+# [cpu2] Pass: mrs x8, HID5_EL1 = 2082df205700ff12 (HID5_EL1)
+# [cpu2] Pass: msr HID5_EL1, x8 = 2082df205700ff12 (OK) (HID5_EL1)
+# [cpu2] Pass: mrs x8, HID9_EL1 = 8100086c000000 (HID9_EL1)
+# [cpu2] Pass: msr HID9_EL1, x8 = 8100086c000000 (OK) (HID9_EL1)
+# [cpu2] Pass: mrs x8, HID11_EL1 = 804000010008000 (HID11_EL1)
+# [cpu2] Pass: msr HID11_EL1, x8 = 804000010008000 (OK) (HID11_EL1)
+# [cpu2] Pass: mrs x8, HID13_EL1 = c332200211010205 (HID13_EL1)
+# [cpu2] Pass: msr HID13_EL1, x8 = c332200211010205 (OK) (HID13_EL1)
+# [cpu2] Pass: mrs x8, HID16_EL1 = 6900000440000000 (HID16_EL1)
+# [cpu2] Pass: msr HID16_EL1, x8 = 6900000440000000 (OK) (HID16_EL1)
+# [cpu2] Pass: mrs x8, HID0_EL1 = 10002990120e0e00 (HID0_EL1)
+# [cpu2] Pass: msr HID0_EL1, x8 = 10002990120e0e00 (OK) (HID0_EL1)
+# [cpu2] Pass: mrs x8, HID7_EL1 = 3110000 (HID7_EL1)
+# [cpu2] Pass: msr HID7_EL1, x8 = 3110000 (OK) (HID7_EL1)
+# [cpu2] Pass: mrs x8, HID7_EL1 = 3110000 (HID7_EL1)
+# [cpu2] Pass: msr HID7_EL1, x8 = 3110000 (OK) (HID7_EL1)
+# [cpu2] Pass: mrs x8, HID9_EL1 = 8100086c000000 (HID9_EL1)
+# [cpu2] Pass: msr HID9_EL1, x8 = 8100086c000000 (OK) (HID9_EL1)
+# [cpu2] Pass: mrs x8, HID18_EL1 = 2000040004000 (HID18_EL1)
+# [cpu2] Pass: msr HID18_EL1, x8 = 2000040004000 (OK) (HID18_EL1)
+# [cpu2] Pass: mrs x8, HID21_EL1 = 1040000 (HID21_EL1)
+# [cpu2] Pass: msr HID21_EL1, x8 = 1040000 (OK) (HID21_EL1)
+# [cpu2] Pass: mrs x8, HID9_EL1 = 8100086c000000 (HID9_EL1)
+# [cpu2] Pass: msr HID9_EL1, x8 = 8100086c000000 (OK) (HID9_EL1)
+# [cpu2] Pass: mrs x8, HID11_EL1 = 804000010008000 (HID11_EL1)
+# [cpu2] Pass: msr HID11_EL1, x8 = 804000010008000 (OK) (HID11_EL1)
+# [cpu2] Pass: mrs x8, HID1_EL1 = 1440000002000000 (HID1_EL1)
+# [cpu2] Pass: msr HID1_EL1, x8 = 1440000002000000 (OK) (HID1_EL1)
+# [cpu2] Pass: mrs x8, HID18_EL1 = 2000040004000 (HID18_EL1)
+# [cpu2] Pass: msr HID18_EL1, x8 = 2000040004000 (OK) (HID18_EL1)
+# [cpu2] Pass: mrs x8, ACC_CFG_EL1 = d (ACC_CFG_EL1)
+# [cpu2] Skip: msr ACC_CFG_EL1, x8 = d
+# [cpu0] CPUSTART W 28e0d4000+4:32 = 0x20
+# [cpu0] CPUSTART W 28e0d4000+c:32 = 0x2
+# [cpu0] Starting guest secondary 0:1:1
+# [cpu0]  CPU #3: RVBAR = 0x10041958000
+# [cpu0] PT[23d29c044:23d29c048] -> RESERVED PMGR HACK
+# [cpu0] PT[23d29c048:23d29c04c] -> RESERVED CPU STATE HACK
+# [cpu3] Pass: msr OSLAR_EL1, x8 = 0 (OK) (OSLAR_EL1)
+# [cpu3] Pass: mrs x8, HID13_EL1 = c332200211010205 (HID13_EL1)
+# [cpu3] Pass: msr HID13_EL1, x9 = c332200211010205 (OK) (HID13_EL1)
+# [cpu3] Pass: mrs x8, HID14_EL1 = 500000bb8 (HID14_EL1)
+# [cpu3] Pass: msr HID14_EL1, x8 = 500000bb8 (OK) (HID14_EL1)
+# [cpu3] Pass: mrs x8, HID0_EL1 = 10002990120e0e00 (HID0_EL1)
+# [cpu3] Pass: msr HID0_EL1, x8 = 10002990120e0e00 (OK) (HID0_EL1)
+# [cpu3] Pass: mrs x8, HID1_EL1 = 1440000002000000 (HID1_EL1)
+# [cpu3] Pass: msr HID1_EL1, x8 = 1440000002000000 (OK) (HID1_EL1)
+# [cpu3] Pass: mrs x8, HID3_EL1 = 4180000cf8001fe0 (HID3_EL1)
+# [cpu3] Pass: msr HID3_EL1, x8 = 4180000cf8001fe0 (OK) (HID3_EL1)
+# [cpu3] Pass: mrs x8, HID5_EL1 = 2082df205700ff12 (HID5_EL1)
+# [cpu3] Pass: msr HID5_EL1, x8 = 2082df205700ff12 (OK) (HID5_EL1)
+# [cpu3] Pass: mrs x8, HID9_EL1 = 8100086c000000 (HID9_EL1)
+# [cpu3] Pass: msr HID9_EL1, x8 = 8100086c000000 (OK) (HID9_EL1)
+# [cpu3] Pass: mrs x8, HID11_EL1 = 804000010008000 (HID11_EL1)
+# [cpu3] Pass: msr HID11_EL1, x8 = 804000010008000 (OK) (HID11_EL1)
+# [cpu3] Pass: mrs x8, HID13_EL1 = c332200211010205 (HID13_EL1)
+# [cpu3] Pass: msr HID13_EL1, x8 = c332200211010205 (OK) (HID13_EL1)
+# [cpu3] Pass: mrs x8, HID16_EL1 = 6900000440000000 (HID16_EL1)
+# [cpu3] Pass: msr HID16_EL1, x8 = 6900000440000000 (OK) (HID16_EL1)
+# [cpu3] Pass: mrs x8, HID0_EL1 = 10002990120e0e00 (HID0_EL1)
+# [cpu3] Pass: msr HID0_EL1, x8 = 10002990120e0e00 (OK) (HID0_EL1)
+# [cpu3] Pass: mrs x8, HID7_EL1 = 3110000 (HID7_EL1)
+# [cpu3] Pass: msr HID7_EL1, x8 = 3110000 (OK) (HID7_EL1)
+# [cpu3] Pass: mrs x8, HID7_EL1 = 3110000 (HID7_EL1)
+# [cpu3] Pass: msr HID7_EL1, x8 = 3110000 (OK) (HID7_EL1)
+# [cpu3] Pass: mrs x8, HID9_EL1 = 8100086c000000 (HID9_EL1)
+# [cpu3] Pass: msr HID9_EL1, x8 = 8100086c000000 (OK) (HID9_EL1)
+# [cpu3] Pass: mrs x8, HID18_EL1 = 2000040004000 (HID18_EL1)
+# [cpu3] Pass: msr HID18_EL1, x8 = 2000040004000 (OK) (HID18_EL1)
+# [cpu3] Pass: mrs x8, HID21_EL1 = 1040000 (HID21_EL1)
+# [cpu3] Pass: msr HID21_EL1, x8 = 1040000 (OK) (HID21_EL1)
+# [cpu3] Pass: mrs x8, HID9_EL1 = 8100086c000000 (HID9_EL1)
+# [cpu3] Pass: msr HID9_EL1, x8 = 8100086c000000 (OK) (HID9_EL1)
+# [cpu3] Pass: mrs x8, HID11_EL1 = 804000010008000 (HID11_EL1)
+# [cpu3] Pass: msr HID11_EL1, x8 = 804000010008000 (OK) (HID11_EL1)
+# [cpu3] Pass: mrs x8, HID1_EL1 = 1440000002000000 (HID1_EL1)
+# [cpu3] Pass: msr HID1_EL1, x8 = 1440000002000000 (OK) (HID1_EL1)
+# [cpu3] Pass: mrs x8, HID18_EL1 = 2000040004000 (HID18_EL1)
+# [cpu3] Pass: msr HID18_EL1, x8 = 2000040004000 (OK) (HID18_EL1)
+# [cpu3] Pass: mrs x8, ACC_CFG_EL1 = d (ACC_CFG_EL1)
+# [cpu3] Skip: msr ACC_CFG_EL1, x8 = d
+# [cpu0] CPUSTART W 28e0d4000+4:32 = 0x40
+# [cpu0] CPUSTART W 28e0d4000+c:32 = 0x4
+# [cpu0] Starting guest secondary 0:1:2
+# [cpu0]  CPU #4: RVBAR = 0x10041958000
+# [cpu0] PT[23d29c044:23d29c048] -> RESERVED PMGR HACK
+# [cpu0] PT[23d29c048:23d29c04c] -> RESERVED CPU STATE HACK
+# [cpu4] Pass: msr OSLAR_EL1, x8 = 0 (OK) (OSLAR_EL1)
+# [cpu4] Pass: mrs x8, HID13_EL1 = c332200211010205 (HID13_EL1)
+# [cpu4] Pass: msr HID13_EL1, x9 = c332200211010205 (OK) (HID13_EL1)
+# [cpu4] Pass: mrs x8, HID14_EL1 = 500000bb8 (HID14_EL1)
+# [cpu4] Pass: msr HID14_EL1, x8 = 500000bb8 (OK) (HID14_EL1)
+# [cpu4] Pass: mrs x8, HID0_EL1 = 10002990120e0e00 (HID0_EL1)
+# [cpu4] Pass: msr HID0_EL1, x8 = 10002990120e0e00 (OK) (HID0_EL1)
+# [cpu4] Pass: mrs x8, HID1_EL1 = 1440000002000000 (HID1_EL1)
+# [cpu4] Pass: msr HID1_EL1, x8 = 1440000002000000 (OK) (HID1_EL1)
+# [cpu4] Pass: mrs x8, HID3_EL1 = 4180000cf8001fe0 (HID3_EL1)
+# [cpu4] Pass: msr HID3_EL1, x8 = 4180000cf8001fe0 (OK) (HID3_EL1)
+# [cpu4] Pass: mrs x8, HID5_EL1 = 2082df205700ff12 (HID5_EL1)
+# [cpu4] Pass: msr HID5_EL1, x8 = 2082df205700ff12 (OK) (HID5_EL1)
+# [cpu4] Pass: mrs x8, HID9_EL1 = 8100086c000000 (HID9_EL1)
+# [cpu4] Pass: msr HID9_EL1, x8 = 8100086c000000 (OK) (HID9_EL1)
+# [cpu4] Pass: mrs x8, HID11_EL1 = 804000010008000 (HID11_EL1)
+# [cpu4] Pass: msr HID11_EL1, x8 = 804000010008000 (OK) (HID11_EL1)
+# [cpu4] Pass: mrs x8, HID13_EL1 = c332200211010205 (HID13_EL1)
+# [cpu4] Pass: msr HID13_EL1, x8 = c332200211010205 (OK) (HID13_EL1)
+# [cpu4] Pass: mrs x8, HID16_EL1 = 6900000440000000 (HID16_EL1)
+# [cpu4] Pass: msr HID16_EL1, x8 = 6900000440000000 (OK) (HID16_EL1)
+# [cpu4] Pass: mrs x8, HID0_EL1 = 10002990120e0e00 (HID0_EL1)
+# [cpu4] Pass: msr HID0_EL1, x8 = 10002990120e0e00 (OK) (HID0_EL1)
+# [cpu4] Pass: mrs x8, HID7_EL1 = 3110000 (HID7_EL1)
+# [cpu4] Pass: msr HID7_EL1, x8 = 3110000 (OK) (HID7_EL1)
+# [cpu4] Pass: mrs x8, HID7_EL1 = 3110000 (HID7_EL1)
+# [cpu4] Pass: msr HID7_EL1, x8 = 3110000 (OK) (HID7_EL1)
+# [cpu4] Pass: mrs x8, HID9_EL1 = 8100086c000000 (HID9_EL1)
+# [cpu4] Pass: msr HID9_EL1, x8 = 8100086c000000 (OK) (HID9_EL1)
+# [cpu4] Pass: mrs x8, HID18_EL1 = 2000040004000 (HID18_EL1)
+# [cpu4] Pass: msr HID18_EL1, x8 = 2000040004000 (OK) (HID18_EL1)
+# [cpu4] Pass: mrs x8, HID21_EL1 = 1040000 (HID21_EL1)
+# [cpu4] Pass: msr HID21_EL1, x8 = 1040000 (OK) (HID21_EL1)
+# [cpu4] Pass: mrs x8, HID9_EL1 = 8100086c000000 (HID9_EL1)
+# [cpu4] Pass: msr HID9_EL1, x8 = 8100086c000000 (OK) (HID9_EL1)
+# [cpu4] Pass: mrs x8, HID11_EL1 = 804000010008000 (HID11_EL1)
+# [cpu4] Pass: msr HID11_EL1, x8 = 804000010008000 (OK) (HID11_EL1)
+# [cpu4] Pass: mrs x8, HID1_EL1 = 1440000002000000 (HID1_EL1)
+# [cpu4] Pass: msr HID1_EL1, x8 = 1440000002000000 (OK) (HID1_EL1)
+# [cpu4] Pass: mrs x8, HID18_EL1 = 2000040004000 (HID18_EL1)
+# [cpu4] Pass: msr HID18_EL1, x8 = 2000040004000 (OK) (HID18_EL1)
+# [cpu4] Pass: mrs x8, ACC_CFG_EL1 = d (ACC_CFG_EL1)
+# [cpu4] Skip: msr ACC_CFG_EL1, x8 = d
+# [cpu0] CPUSTART W 28e0d4000+4:32 = 0x80
+# [cpu0] CPUSTART W 28e0d4000+c:32 = 0x8
+# [cpu0] Starting guest secondary 0:1:3
+# [cpu0]  CPU #5: RVBAR = 0x10041958000
+# [cpu0] PT[23d29c044:23d29c048] -> RESERVED PMGR HACK
+# [cpu0] PT[23d29c048:23d29c04c] -> RESERVED CPU STATE HACK
+# [cpu5] Pass: msr OSLAR_EL1, x8 = 0 (OK) (OSLAR_EL1)
+# [cpu5] Pass: mrs x8, HID13_EL1 = c332200211010205 (HID13_EL1)
+# [cpu5] Pass: msr HID13_EL1, x9 = c332200211010205 (OK) (HID13_EL1)
+# [cpu5] Pass: mrs x8, HID14_EL1 = 500000bb8 (HID14_EL1)
+# [cpu5] Pass: msr HID14_EL1, x8 = 500000bb8 (OK) (HID14_EL1)
+# [cpu5] Pass: mrs x8, HID0_EL1 = 10002990120e0e00 (HID0_EL1)
+# [cpu5] Pass: msr HID0_EL1, x8 = 10002990120e0e00 (OK) (HID0_EL1)
+# [cpu5] Pass: mrs x8, HID1_EL1 = 1440000002000000 (HID1_EL1)
+# [cpu5] Pass: msr HID1_EL1, x8 = 1440000002000000 (OK) (HID1_EL1)
+# [cpu5] Pass: mrs x8, HID3_EL1 = 4180000cf8001fe0 (HID3_EL1)
+# [cpu5] Pass: msr HID3_EL1, x8 = 4180000cf8001fe0 (OK) (HID3_EL1)
+# [cpu5] Pass: mrs x8, HID5_EL1 = 2082df205700ff12 (HID5_EL1)
+# [cpu5] Pass: msr HID5_EL1, x8 = 2082df205700ff12 (OK) (HID5_EL1)
+# [cpu5] Pass: mrs x8, HID9_EL1 = 8100086c000000 (HID9_EL1)
+# [cpu5] Pass: msr HID9_EL1, x8 = 8100086c000000 (OK) (HID9_EL1)
+# [cpu5] Pass: mrs x8, HID11_EL1 = 804000010008000 (HID11_EL1)
+# [cpu5] Pass: msr HID11_EL1, x8 = 804000010008000 (OK) (HID11_EL1)
+# [cpu5] Pass: mrs x8, HID13_EL1 = c332200211010205 (HID13_EL1)
+# [cpu5] Pass: msr HID13_EL1, x8 = c332200211010205 (OK) (HID13_EL1)
+# [cpu5] Pass: mrs x8, HID16_EL1 = 6900000440000000 (HID16_EL1)
+# [cpu5] Pass: msr HID16_EL1, x8 = 6900000440000000 (OK) (HID16_EL1)
+# [cpu5] Pass: mrs x8, HID0_EL1 = 10002990120e0e00 (HID0_EL1)
+# [cpu5] Pass: msr HID0_EL1, x8 = 10002990120e0e00 (OK) (HID0_EL1)
+# [cpu5] Pass: mrs x8, HID7_EL1 = 3110000 (HID7_EL1)
+# [cpu5] Pass: msr HID7_EL1, x8 = 3110000 (OK) (HID7_EL1)
+# [cpu5] Pass: mrs x8, HID7_EL1 = 3110000 (HID7_EL1)
+# [cpu5] Pass: msr HID7_EL1, x8 = 3110000 (OK) (HID7_EL1)
+# [cpu5] Pass: mrs x8, HID9_EL1 = 8100086c000000 (HID9_EL1)
+# [cpu5] Pass: msr HID9_EL1, x8 = 8100086c000000 (OK) (HID9_EL1)
+# [cpu5] Pass: mrs x8, HID18_EL1 = 2000040004000 (HID18_EL1)
+# [cpu5] Pass: msr HID18_EL1, x8 = 2000040004000 (OK) (HID18_EL1)
+# [cpu5] Pass: mrs x8, HID21_EL1 = 1040000 (HID21_EL1)
+# [cpu5] Pass: msr HID21_EL1, x8 = 1040000 (OK) (HID21_EL1)
+# [cpu5] Pass: mrs x8, HID9_EL1 = 8100086c000000 (HID9_EL1)
+# [cpu5] Pass: msr HID9_EL1, x8 = 8100086c000000 (OK) (HID9_EL1)
+# [cpu5] Pass: mrs x8, HID11_EL1 = 804000010008000 (HID11_EL1)
+# [cpu5] Pass: msr HID11_EL1, x8 = 804000010008000 (OK) (HID11_EL1)
+# [cpu5] Pass: mrs x8, HID1_EL1 = 1440000002000000 (HID1_EL1)
+# [cpu5] Pass: msr HID1_EL1, x8 = 1440000002000000 (OK) (HID1_EL1)
+# [cpu5] Pass: mrs x8, HID18_EL1 = 2000040004000 (HID18_EL1)
+# [cpu5] Pass: msr HID18_EL1, x8 = 2000040004000 (OK) (HID18_EL1)
+# [cpu5] Pass: mrs x8, ACC_CFG_EL1 = d (ACC_CFG_EL1)
+# [cpu5] Skip: msr ACC_CFG_EL1, x8 = d
+# [cpu0] CPUSTART W 28e0d4000+4:32 = 0x100
+# [cpu0] CPUSTART W 28e0d4000+10:32 = 0x1
+# [cpu0] Starting guest secondary 0:2:0
+# [cpu0]  CPU #6: RVBAR = 0x10041958000
+# [cpu0] PT[23d29c044:23d29c048] -> RESERVED PMGR HACK
+# [cpu0] PT[23d29c048:23d29c04c] -> RESERVED CPU STATE HACK
+# [cpu6] Pass: msr OSLAR_EL1, x8 = 0 (OK) (OSLAR_EL1)
+# [cpu6] Pass: mrs x8, HID13_EL1 = c332200211010205 (HID13_EL1)
+# [cpu6] Pass: msr HID13_EL1, x9 = c332200211010205 (OK) (HID13_EL1)
+# [cpu6] Pass: mrs x8, HID14_EL1 = 500000bb8 (HID14_EL1)
+# [cpu6] Pass: msr HID14_EL1, x8 = 500000bb8 (OK) (HID14_EL1)
+# [cpu6] Pass: mrs x8, HID0_EL1 = 10002990120e0e00 (HID0_EL1)
+# [cpu6] Pass: msr HID0_EL1, x8 = 10002990120e0e00 (OK) (HID0_EL1)
+# [cpu6] Pass: mrs x8, HID1_EL1 = 1440000002000000 (HID1_EL1)
+# [cpu6] Pass: msr HID1_EL1, x8 = 1440000002000000 (OK) (HID1_EL1)
+# [cpu6] Pass: mrs x8, HID3_EL1 = 4180000cf8001fe0 (HID3_EL1)
+# [cpu6] Pass: msr HID3_EL1, x8 = 4180000cf8001fe0 (OK) (HID3_EL1)
+# [cpu6] Pass: mrs x8, HID5_EL1 = 2082df205700ff12 (HID5_EL1)
+# [cpu6] Pass: msr HID5_EL1, x8 = 2082df205700ff12 (OK) (HID5_EL1)
+# [cpu6] Pass: mrs x8, HID9_EL1 = 8100086c000000 (HID9_EL1)
+# [cpu6] Pass: msr HID9_EL1, x8 = 8100086c000000 (OK) (HID9_EL1)
+# [cpu6] Pass: mrs x8, HID11_EL1 = 804000010008000 (HID11_EL1)
+# [cpu6] Pass: msr HID11_EL1, x8 = 804000010008000 (OK) (HID11_EL1)
+# [cpu6] Pass: mrs x8, HID13_EL1 = c332200211010205 (HID13_EL1)
+# [cpu6] Pass: msr HID13_EL1, x8 = c332200211010205 (OK) (HID13_EL1)
+# [cpu6] Pass: mrs x8, HID16_EL1 = 6900000440000000 (HID16_EL1)
+# [cpu6] Pass: msr HID16_EL1, x8 = 6900000440000000 (OK) (HID16_EL1)
+# [cpu6] Pass: mrs x8, HID0_EL1 = 10002990120e0e00 (HID0_EL1)
+# [cpu6] Pass: msr HID0_EL1, x8 = 10002990120e0e00 (OK) (HID0_EL1)
+# [cpu6] Pass: mrs x8, HID7_EL1 = 3110000 (HID7_EL1)
+# [cpu6] Pass: msr HID7_EL1, x8 = 3110000 (OK) (HID7_EL1)
+# [cpu6] Pass: mrs x8, HID7_EL1 = 3110000 (HID7_EL1)
+# [cpu6] Pass: msr HID7_EL1, x8 = 3110000 (OK) (HID7_EL1)
+# [cpu6] Pass: mrs x8, HID9_EL1 = 8100086c000000 (HID9_EL1)
+# [cpu6] Pass: msr HID9_EL1, x8 = 8100086c000000 (OK) (HID9_EL1)
+# [cpu6] Pass: mrs x8, HID18_EL1 = 2000040004000 (HID18_EL1)
+# [cpu6] Pass: msr HID18_EL1, x8 = 2000040004000 (OK) (HID18_EL1)
+# [cpu6] Pass: mrs x8, HID21_EL1 = 1040000 (HID21_EL1)
+# [cpu6] Pass: msr HID21_EL1, x8 = 1040000 (OK) (HID21_EL1)
+# [cpu6] Pass: mrs x8, HID9_EL1 = 8100086c000000 (HID9_EL1)
+# [cpu6] Pass: msr HID9_EL1, x8 = 8100086c000000 (OK) (HID9_EL1)
+# [cpu6] Pass: mrs x8, HID11_EL1 = 804000010008000 (HID11_EL1)
+# [cpu6] Pass: msr HID11_EL1, x8 = 804000010008000 (OK) (HID11_EL1)
+# [cpu6] Pass: mrs x8, HID1_EL1 = 1440000002000000 (HID1_EL1)
+# [cpu6] Pass: msr HID1_EL1, x8 = 1440000002000000 (OK) (HID1_EL1)
+# [cpu6] Pass: mrs x8, HID18_EL1 = 2000040004000 (HID18_EL1)
+# [cpu6] Pass: msr HID18_EL1, x8 = 2000040004000 (OK) (HID18_EL1)
+# [cpu6] Pass: mrs x8, ACC_CFG_EL1 = d (ACC_CFG_EL1)
+# [cpu6] Skip: msr ACC_CFG_EL1, x8 = d
+# [cpu0] CPUSTART W 28e0d4000+4:32 = 0x200
+# [cpu0] CPUSTART W 28e0d4000+10:32 = 0x2
+# [cpu0] Starting guest secondary 0:2:1
+# [cpu0]  CPU #7: RVBAR = 0x10041958000
+# [cpu0] PT[23d29c044:23d29c048] -> RESERVED PMGR HACK
+# [cpu0] PT[23d29c048:23d29c04c] -> RESERVED CPU STATE HACK
+# [cpu7] Pass: msr OSLAR_EL1, x8 = 0 (OK) (OSLAR_EL1)
+# [cpu7] Pass: mrs x8, HID13_EL1 = c332200211010205 (HID13_EL1)
+# [cpu7] Pass: msr HID13_EL1, x9 = c332200211010205 (OK) (HID13_EL1)
+# [cpu7] Pass: mrs x8, HID14_EL1 = 500000bb8 (HID14_EL1)
+# [cpu7] Pass: msr HID14_EL1, x8 = 500000bb8 (OK) (HID14_EL1)
+# [cpu7] Pass: mrs x8, HID0_EL1 = 10002990120e0e00 (HID0_EL1)
+# [cpu7] Pass: msr HID0_EL1, x8 = 10002990120e0e00 (OK) (HID0_EL1)
+# [cpu7] Pass: mrs x8, HID1_EL1 = 1440000002000000 (HID1_EL1)
+# [cpu7] Pass: msr HID1_EL1, x8 = 1440000002000000 (OK) (HID1_EL1)
+# [cpu7] Pass: mrs x8, HID3_EL1 = 4180000cf8001fe0 (HID3_EL1)
+# [cpu7] Pass: msr HID3_EL1, x8 = 4180000cf8001fe0 (OK) (HID3_EL1)
+# [cpu7] Pass: mrs x8, HID5_EL1 = 2082df205700ff12 (HID5_EL1)
+# [cpu7] Pass: msr HID5_EL1, x8 = 2082df205700ff12 (OK) (HID5_EL1)
+# [cpu7] Pass: mrs x8, HID9_EL1 = 8100086c000000 (HID9_EL1)
+# [cpu7] Pass: msr HID9_EL1, x8 = 8100086c000000 (OK) (HID9_EL1)
+# [cpu7] Pass: mrs x8, HID11_EL1 = 804000010008000 (HID11_EL1)
+# [cpu7] Pass: msr HID11_EL1, x8 = 804000010008000 (OK) (HID11_EL1)
+# [cpu7] Pass: mrs x8, HID13_EL1 = c332200211010205 (HID13_EL1)
+# [cpu7] Pass: msr HID13_EL1, x8 = c332200211010205 (OK) (HID13_EL1)
+# [cpu7] Pass: mrs x8, HID16_EL1 = 6900000440000000 (HID16_EL1)
+# [cpu7] Pass: msr HID16_EL1, x8 = 6900000440000000 (OK) (HID16_EL1)
+# [cpu7] Pass: mrs x8, HID0_EL1 = 10002990120e0e00 (HID0_EL1)
+# [cpu7] Pass: msr HID0_EL1, x8 = 10002990120e0e00 (OK) (HID0_EL1)
+# [cpu7] Pass: mrs x8, HID7_EL1 = 3110000 (HID7_EL1)
+# [cpu7] Pass: msr HID7_EL1, x8 = 3110000 (OK) (HID7_EL1)
+# [cpu7] Pass: mrs x8, HID7_EL1 = 3110000 (HID7_EL1)
+# [cpu7] Pass: msr HID7_EL1, x8 = 3110000 (OK) (HID7_EL1)
+# [cpu7] Pass: mrs x8, HID9_EL1 = 8100086c000000 (HID9_EL1)
+# [cpu7] Pass: msr HID9_EL1, x8 = 8100086c000000 (OK) (HID9_EL1)
+# [cpu7] Pass: mrs x8, HID18_EL1 = 2000040004000 (HID18_EL1)
+# [cpu7] Pass: msr HID18_EL1, x8 = 2000040004000 (OK) (HID18_EL1)
+# [cpu7] Pass: mrs x8, HID21_EL1 = 1040000 (HID21_EL1)
+# [cpu7] Pass: msr HID21_EL1, x8 = 1040000 (OK) (HID21_EL1)
+# [cpu7] Pass: mrs x8, HID9_EL1 = 8100086c000000 (HID9_EL1)
+# [cpu7] Pass: msr HID9_EL1, x8 = 8100086c000000 (OK) (HID9_EL1)
+# [cpu7] Pass: mrs x8, HID11_EL1 = 804000010008000 (HID11_EL1)
+# [cpu7] Pass: msr HID11_EL1, x8 = 804000010008000 (OK) (HID11_EL1)
+# [cpu7] Pass: mrs x8, HID1_EL1 = 1440000002000000 (HID1_EL1)
+# [cpu7] Pass: msr HID1_EL1, x8 = 1440000002000000 (OK) (HID1_EL1)
+# [cpu7] Pass: mrs x8, HID18_EL1 = 2000040004000 (HID18_EL1)
+# [cpu7] Pass: msr HID18_EL1, x8 = 2000040004000 (OK) (HID18_EL1)
+# [cpu7] Pass: mrs x8, ACC_CFG_EL1 = d (ACC_CFG_EL1)
+# [cpu7] Skip: msr ACC_CFG_EL1, x8 = d
+# [cpu0] CPUSTART W 28e0d4000+4:32 = 0x400
+# [cpu0] CPUSTART W 28e0d4000+10:32 = 0x4
+# [cpu0] Starting guest secondary 0:2:2
+# [cpu0]  CPU #8: RVBAR = 0x10041958000
+# [cpu0] PT[23d29c044:23d29c048] -> RESERVED PMGR HACK
+# [cpu0] PT[23d29c048:23d29c04c] -> RESERVED CPU STATE HACK
+# [cpu8] Pass: msr OSLAR_EL1, x8 = 0 (OK) (OSLAR_EL1)
+# [cpu8] Pass: mrs x8, HID13_EL1 = c332200211010205 (HID13_EL1)
+# [cpu8] Pass: msr HID13_EL1, x9 = c332200211010205 (OK) (HID13_EL1)
+# [cpu8] Pass: mrs x8, HID14_EL1 = 500000bb8 (HID14_EL1)
+# [cpu8] Pass: msr HID14_EL1, x8 = 500000bb8 (OK) (HID14_EL1)
+# [cpu8] Pass: mrs x8, HID0_EL1 = 10002990120e0e00 (HID0_EL1)
+# [cpu8] Pass: msr HID0_EL1, x8 = 10002990120e0e00 (OK) (HID0_EL1)
+# [cpu8] Pass: mrs x8, HID1_EL1 = 1440000002000000 (HID1_EL1)
+# [cpu8] Pass: msr HID1_EL1, x8 = 1440000002000000 (OK) (HID1_EL1)
+# [cpu8] Pass: mrs x8, HID3_EL1 = 4180000cf8001fe0 (HID3_EL1)
+# [cpu8] Pass: msr HID3_EL1, x8 = 4180000cf8001fe0 (OK) (HID3_EL1)
+# [cpu8] Pass: mrs x8, HID5_EL1 = 2082df205700ff12 (HID5_EL1)
+# [cpu8] Pass: msr HID5_EL1, x8 = 2082df205700ff12 (OK) (HID5_EL1)
+# [cpu8] Pass: mrs x8, HID9_EL1 = 8100086c000000 (HID9_EL1)
+# [cpu8] Pass: msr HID9_EL1, x8 = 8100086c000000 (OK) (HID9_EL1)
+# [cpu8] Pass: mrs x8, HID11_EL1 = 804000010008000 (HID11_EL1)
+# [cpu8] Pass: msr HID11_EL1, x8 = 804000010008000 (OK) (HID11_EL1)
+# [cpu8] Pass: mrs x8, HID13_EL1 = c332200211010205 (HID13_EL1)
+# [cpu8] Pass: msr HID13_EL1, x8 = c332200211010205 (OK) (HID13_EL1)
+# [cpu8] Pass: mrs x8, HID16_EL1 = 6900000440000000 (HID16_EL1)
+# [cpu8] Pass: msr HID16_EL1, x8 = 6900000440000000 (OK) (HID16_EL1)
+# [cpu8] Pass: mrs x8, HID0_EL1 = 10002990120e0e00 (HID0_EL1)
+# [cpu8] Pass: msr HID0_EL1, x8 = 10002990120e0e00 (OK) (HID0_EL1)
+# [cpu8] Pass: mrs x8, HID7_EL1 = 3110000 (HID7_EL1)
+# [cpu8] Pass: msr HID7_EL1, x8 = 3110000 (OK) (HID7_EL1)
+# [cpu8] Pass: mrs x8, HID7_EL1 = 3110000 (HID7_EL1)
+# [cpu8] Pass: msr HID7_EL1, x8 = 3110000 (OK) (HID7_EL1)
+# [cpu8] Pass: mrs x8, HID9_EL1 = 8100086c000000 (HID9_EL1)
+# [cpu8] Pass: msr HID9_EL1, x8 = 8100086c000000 (OK) (HID9_EL1)
+# [cpu8] Pass: mrs x8, HID18_EL1 = 2000040004000 (HID18_EL1)
+# [cpu8] Pass: msr HID18_EL1, x8 = 2000040004000 (OK) (HID18_EL1)
+# [cpu8] Pass: mrs x8, HID21_EL1 = 1040000 (HID21_EL1)
+# [cpu8] Pass: msr HID21_EL1, x8 = 1040000 (OK) (HID21_EL1)
+# [cpu8] Pass: mrs x8, HID9_EL1 = 8100086c000000 (HID9_EL1)
+# [cpu8] Pass: msr HID9_EL1, x8 = 8100086c000000 (OK) (HID9_EL1)
+# [cpu8] Pass: mrs x8, HID11_EL1 = 804000010008000 (HID11_EL1)
+# [cpu8] Pass: msr HID11_EL1, x8 = 804000010008000 (OK) (HID11_EL1)
+# [cpu8] Pass: mrs x8, HID1_EL1 = 1440000002000000 (HID1_EL1)
+# [cpu8] Pass: msr HID1_EL1, x8 = 1440000002000000 (OK) (HID1_EL1)
+# [cpu8] Pass: mrs x8, HID18_EL1 = 2000040004000 (HID18_EL1)
+# [cpu8] Pass: msr HID18_EL1, x8 = 2000040004000 (OK) (HID18_EL1)
+# [cpu8] Pass: mrs x8, ACC_CFG_EL1 = d (ACC_CFG_EL1)
+# [cpu8] Skip: msr ACC_CFG_EL1, x8 = d
+# [cpu0] CPUSTART W 28e0d4000+4:32 = 0x800
+# [cpu0] CPUSTART W 28e0d4000+10:32 = 0x8
+# [cpu0] Starting guest secondary 0:2:3
+# [cpu0]  CPU #9: RVBAR = 0x10041958000
+# [cpu0] PT[23d29c044:23d29c048] -> RESERVED PMGR HACK
+# [cpu0] PT[23d29c048:23d29c04c] -> RESERVED CPU STATE HACK
+# [cpu9] Pass: msr OSLAR_EL1, x8 = 0 (OK) (OSLAR_EL1)
+# [cpu9] Pass: mrs x8, HID13_EL1 = c332200211010205 (HID13_EL1)
+# [cpu9] Pass: msr HID13_EL1, x9 = c332200211010205 (OK) (HID13_EL1)
+# [cpu9] Pass: mrs x8, HID14_EL1 = 500000bb8 (HID14_EL1)
+# [cpu9] Pass: msr HID14_EL1, x8 = 500000bb8 (OK) (HID14_EL1)
+# [cpu9] Pass: mrs x8, HID0_EL1 = 10002990120e0e00 (HID0_EL1)
+# [cpu9] Pass: msr HID0_EL1, x8 = 10002990120e0e00 (OK) (HID0_EL1)
+# [cpu9] Pass: mrs x8, HID1_EL1 = 1440000002000000 (HID1_EL1)
+# [cpu9] Pass: msr HID1_EL1, x8 = 1440000002000000 (OK) (HID1_EL1)
+# [cpu9] Pass: mrs x8, HID3_EL1 = 4180000cf8001fe0 (HID3_EL1)
+# [cpu9] Pass: msr HID3_EL1, x8 = 4180000cf8001fe0 (OK) (HID3_EL1)
+# [cpu9] Pass: mrs x8, HID5_EL1 = 2082df205700ff12 (HID5_EL1)
+# [cpu9] Pass: msr HID5_EL1, x8 = 2082df205700ff12 (OK) (HID5_EL1)
+# [cpu9] Pass: mrs x8, HID9_EL1 = 8100086c000000 (HID9_EL1)
+# [cpu9] Pass: msr HID9_EL1, x8 = 8100086c000000 (OK) (HID9_EL1)
+# [cpu9] Pass: mrs x8, HID11_EL1 = 804000010008000 (HID11_EL1)
+# [cpu9] Pass: msr HID11_EL1, x8 = 804000010008000 (OK) (HID11_EL1)
+# [cpu9] Pass: mrs x8, HID13_EL1 = c332200211010205 (HID13_EL1)
+# [cpu9] Pass: msr HID13_EL1, x8 = c332200211010205 (OK) (HID13_EL1)
+# [cpu9] Pass: mrs x8, HID16_EL1 = 6900000440000000 (HID16_EL1)
+# [cpu9] Pass: msr HID16_EL1, x8 = 6900000440000000 (OK) (HID16_EL1)
+# [cpu9] Pass: mrs x8, HID0_EL1 = 10002990120e0e00 (HID0_EL1)
+# [cpu9] Pass: msr HID0_EL1, x8 = 10002990120e0e00 (OK) (HID0_EL1)
+# [cpu9] Pass: mrs x8, HID7_EL1 = 3110000 (HID7_EL1)
+# [cpu9] Pass: msr HID7_EL1, x8 = 3110000 (OK) (HID7_EL1)
+# [cpu9] Pass: mrs x8, HID7_EL1 = 3110000 (HID7_EL1)
+# [cpu9] Pass: msr HID7_EL1, x8 = 3110000 (OK) (HID7_EL1)
+# [cpu9] Pass: mrs x8, HID9_EL1 = 8100086c000000 (HID9_EL1)
+# [cpu9] Pass: msr HID9_EL1, x8 = 8100086c000000 (OK) (HID9_EL1)
+# [cpu9] Pass: mrs x8, HID18_EL1 = 2000040004000 (HID18_EL1)
+# [cpu9] Pass: msr HID18_EL1, x8 = 2000040004000 (OK) (HID18_EL1)
+# [cpu9] Pass: mrs x8, HID21_EL1 = 1040000 (HID21_EL1)
+# [cpu9] Pass: msr HID21_EL1, x8 = 1040000 (OK) (HID21_EL1)
+# [cpu9] Pass: mrs x8, HID9_EL1 = 8100086c000000 (HID9_EL1)
+# [cpu9] Pass: msr HID9_EL1, x8 = 8100086c000000 (OK) (HID9_EL1)
+# [cpu9] Pass: mrs x8, HID11_EL1 = 804000010008000 (HID11_EL1)
+# [cpu9] Pass: msr HID11_EL1, x8 = 804000010008000 (OK) (HID11_EL1)
+# [cpu9] Pass: mrs x8, HID1_EL1 = 1440000002000000 (HID1_EL1)
+# [cpu9] Pass: msr HID1_EL1, x8 = 1440000002000000 (OK) (HID1_EL1)
+# [cpu9] Pass: mrs x8, HID18_EL1 = 2000040004000 (HID18_EL1)
+# [cpu9] Pass: msr HID18_EL1, x8 = 2000040004000 (OK) (HID18_EL1)
+# [cpu9] Pass: mrs x8, ACC_CFG_EL1 = d (ACC_CFG_EL1)
+# [cpu9] Skip: msr ACC_CFG_EL1, x8 = d
+# [cpu0] PMGR R 28e0801d8+0:32 = 0xf0000ff -> 0xf0000ff
+# [cpu0] PMGR W 28e0801d8+0:32 = 0xf0000ff: Dangerous write
+# [cpu0] PMGR R 28e0801d8+0:32 = 0xf0000ff -> 0xf0000ff
+# [cpu0] PMGR R 28e580148+0:32 = 0xf0000ff -> 0xf0000ff
+# [cpu0] PMGR W 28e580148+0:32 = 0xf0000ff: Dangerous write
+# [cpu0] PMGR R 28e580148+0:32 = 0xf0000ff -> 0xf0000ff
+# [cpu0] PMGR R 28e580150+0:32 = 0xf0000ff -> 0xf0000ff
+# [cpu0] PMGR W 28e580150+0:32 = 0xf0000ff: Dangerous write
+# [cpu0] PMGR R 28e580150+0:32 = 0xf0000ff -> 0xf0000ff
+# [cpu0] PMGR R 28e580160+0:32 = 0xf0000ff -> 0xf0000ff
+# [cpu0] PMGR W 28e580160+0:32 = 0xf0000ff: Dangerous write
+# [cpu0] PMGR R 28e580160+0:32 = 0xf0000ff -> 0xf0000ff
+# [cpu0] PMGR R 28e0801d8+0:32 = 0xf0000ff -> 0xf0000ff
+# [cpu0] PMGR W 28e0801d8+0:32 = 0xf0000ff: Dangerous write
+# [cpu0] PMGR R 28e0801d8+0:32 = 0xf0000ff -> 0xf0000ff
+# [cpu0] PMGR R 28e580148+0:32 = 0xf0000ff -> 0xf0000ff
+# [cpu0] PMGR W 28e580148+0:32 = 0xf0000ff: Dangerous write
+# [cpu0] PMGR R 28e580148+0:32 = 0xf0000ff -> 0xf0000ff
+# [cpu0] PMGR R 28e580150+0:32 = 0xf0000ff -> 0xf0000ff
+# [cpu0] PMGR W 28e580150+0:32 = 0xf0000ff: Dangerous write
+# [cpu0] PMGR R 28e580150+0:32 = 0xf0000ff -> 0xf0000ff
+# [cpu0] PMGR R 28e580160+0:32 = 0xf0000ff -> 0xf0000ff
+# [cpu0] PMGR W 28e580160+0:32 = 0xf0000ff: Dangerous write
+# [cpu0] PMGR R 28e580160+0:32 = 0xf0000ff -> 0xf0000ff
+# [cpu0] PMGR R 28e580180+0:32 = 0xf0000ff -> 0xf0000ff
+# [cpu0] PMGR W 28e580180+0:32 = 0xf0000ff: Dangerous write
+# [cpu0] PMGR R 28e580180+0:32 = 0xf0000ff -> 0xf0000ff
+# [cpu0] PMGR R 28e0801d8+0:32 = 0xf0000ff -> 0xf0000ff
+# [cpu0] PMGR W 28e0801d8+0:32 = 0xf0000ff: Dangerous write
+# [cpu0] PMGR R 28e0801d8+0:32 = 0xf0000ff -> 0xf0000ff
+# [cpu0] PMGR R 28e0801f0+0:32 = 0xf0000ff -> 0xf0000ff
+# [cpu0] PMGR W 28e0801f0+0:32 = 0xf0000ff: Dangerous write
+# [cpu0] PMGR R 28e0801f0+0:32 = 0xf0000ff -> 0xf0000ff
+# [cpu0] PMGR R 28e080200+0:32 = 0xf0000ff -> 0xf0000ff
+# [cpu0] PMGR W 28e080200+0:32 = 0xf0000ff: Dangerous write
+# [cpu0] PMGR R 28e080200+0:32 = 0xf0000ff -> 0xf0000ff
+# [cpu0] PMGR R 28e080218+0:32 = 0xf0000ff -> 0xf0000ff
+# [cpu0] PMGR W 28e080218+0:32 = 0xf0000ff: Dangerous write
+# [cpu0] PMGR R 28e080218+0:32 = 0xf0000ff -> 0xf0000ff
+# [cpu0] PMGR R 28e0801d8+0:32 = 0xf0000ff -> 0xf0000ff
+# [cpu0] PMGR W 28e0801d8+0:32 = 0xf0000ff: Dangerous write
+# [cpu0] PMGR R 28e0801d8+0:32 = 0xf0000ff -> 0xf0000ff
+# [cpu0] PMGR R 28e0801f0+0:32 = 0xf0000ff -> 0xf0000ff
+# [cpu0] PMGR W 28e0801f0+0:32 = 0xf0000ff: Dangerous write
+# [cpu0] PMGR R 28e0801f0+0:32 = 0xf0000ff -> 0xf0000ff
+# [cpu0] PMGR R 28e080200+0:32 = 0xf0000ff -> 0xf0000ff
+# [cpu0] PMGR W 28e080200+0:32 = 0xf0000ff: Dangerous write
+# [cpu0] PMGR R 28e080200+0:32 = 0xf0000ff -> 0xf0000ff
+# [cpu0] PMGR R 28e080218+0:32 = 0xf0000ff -> 0xf0000ff
+# [cpu0] PMGR W 28e080218+0:32 = 0xf0000ff: Dangerous write
+# [cpu0] PMGR R 28e080218+0:32 = 0xf0000ff -> 0xf0000ff
+# [cpu0] PMGR R 28e0801d8+0:32 = 0xf0000ff -> 0xf0000ff
+# [cpu0] PMGR W 28e0801d8+0:32 = 0xf0000ff: Dangerous write
+# [cpu0] PMGR R 28e0801d8+0:32 = 0xf0000ff -> 0xf0000ff
+# [cpu0] PMGR R 28e0801f0+0:32 = 0xf0000ff -> 0xf0000ff
+# [cpu0] PMGR W 28e0801f0+0:32 = 0xf0000ff: Dangerous write
+# [cpu0] PMGR R 28e0801f0+0:32 = 0xf0000ff -> 0xf0000ff
+# [cpu0] PMGR R 28e080200+0:32 = 0xf0000ff -> 0xf0000ff
+# [cpu0] PMGR W 28e080200+0:32 = 0xf0000ff: Dangerous write
+# [cpu0] PMGR R 28e080200+0:32 = 0xf0000ff -> 0xf0000ff
+# [cpu0] PMGR R 28e080218+0:32 = 0xf0000ff -> 0xf0000ff
+# [cpu0] PMGR W 28e080218+0:32 = 0xf0000ff: Dangerous write
+# [cpu0] PMGR R 28e080218+0:32 = 0xf0000ff -> 0xf0000ff
+# [cpu0] PMGR R 28e0801d8+0:32 = 0xf0000ff -> 0xf0000ff
+# [cpu0] PMGR W 28e0801d8+0:32 = 0xf0000ff: Dangerous write
+# [cpu0] PMGR R 28e0801d8+0:32 = 0xf0000ff -> 0xf0000ff
+# [cpu0] PMGR R 28e0801f0+0:32 = 0xf0000ff -> 0xf0000ff
+# [cpu0] PMGR W 28e0801f0+0:32 = 0xf0000ff: Dangerous write
+# [cpu0] PMGR R 28e0801f0+0:32 = 0xf0000ff -> 0xf0000ff
+# [cpu0] PMGR R 28e080200+0:32 = 0xf0000ff -> 0xf0000ff
+# [cpu0] PMGR W 28e080200+0:32 = 0xf0000ff: Dangerous write
+# [cpu0] PMGR R 28e080200+0:32 = 0xf0000ff -> 0xf0000ff
+# [cpu0] PMGR R 28e080218+0:32 = 0xf0000ff -> 0xf0000ff
+# [cpu0] PMGR W 28e080218+0:32 = 0xf0000ff: Dangerous write
+# [cpu0] PMGR R 28e080218+0:32 = 0xf0000ff -> 0xf0000ff
+# [cpu0] PMGR R 28e0801d8+0:32 = 0xf0000ff -> 0xf0000ff
+# [cpu0] PMGR W 28e0801d8+0:32 = 0xf0000ff: Dangerous write
+# [cpu0] PMGR R 28e0801d8+0:32 = 0xf0000ff -> 0xf0000ff
+# [cpu0] PMGR R 28e0801f0+0:32 = 0xf0000ff -> 0xf0000ff
+# [cpu0] PMGR W 28e0801f0+0:32 = 0xf0000ff: Dangerous write
+# [cpu0] PMGR R 28e0801f0+0:32 = 0xf0000ff -> 0xf0000ff
+# [cpu0] PMGR R 28e080200+0:32 = 0xf0000ff -> 0xf0000ff
+# [cpu0] PMGR W 28e080200+0:32 = 0xf0000ff: Dangerous write
+# [cpu0] PMGR R 28e080200+0:32 = 0xf0000ff -> 0xf0000ff
+# [cpu0] PMGR R 28e080218+0:32 = 0xf0000ff -> 0xf0000ff
+# [cpu0] PMGR W 28e080218+0:32 = 0xf0000ff: Dangerous write
+# [cpu0] PMGR R 28e080218+0:32 = 0xf0000ff -> 0xf0000ff
+# [cpu0] PMGR R 28e0801d8+0:32 = 0xf0000ff -> 0xf0000ff
+# [cpu0] PMGR W 28e0801d8+0:32 = 0xf0000ff: Dangerous write
+# [cpu0] PMGR R 28e0801d8+0:32 = 0xf0000ff -> 0xf0000ff
+# [cpu0] PMGR R 28e0801f0+0:32 = 0xf0000ff -> 0xf0000ff
+# [cpu0] PMGR W 28e0801f0+0:32 = 0xf0000ff: Dangerous write
+# [cpu0] PMGR R 28e0801f0+0:32 = 0xf0000ff -> 0xf0000ff
+# [cpu0] PMGR R 28e080200+0:32 = 0xf0000ff -> 0xf0000ff
+# [cpu0] PMGR W 28e080200+0:32 = 0xf0000ff: Dangerous write
+# [cpu0] PMGR R 28e080200+0:32 = 0xf0000ff -> 0xf0000ff
+# [cpu0] PMGR R 28e080218+0:32 = 0xf0000ff -> 0xf0000ff
+# [cpu0] PMGR W 28e080218+0:32 = 0xf0000ff: Dangerous write
+# [cpu0] PMGR R 28e080218+0:32 = 0xf0000ff -> 0xf0000ff
+# [cpu0] PMGR R 28e0801d8+0:32 = 0xf0000ff -> 0xf0000ff
+# [cpu0] PMGR W 28e0801d8+0:32 = 0xf0000ff: Dangerous write
+# [cpu0] PMGR R 28e0801d8+0:32 = 0xf0000ff -> 0xf0000ff
+# [cpu0] PMGR R 28e0801f0+0:32 = 0xf0000ff -> 0xf0000ff
+# [cpu0] PMGR W 28e0801f0+0:32 = 0xf0000ff: Dangerous write
+# [cpu0] PMGR R 28e0801f0+0:32 = 0xf0000ff -> 0xf0000ff
+# [cpu0] PMGR R 28e080200+0:32 = 0xf0000ff -> 0xf0000ff
+# [cpu0] PMGR W 28e080200+0:32 = 0xf0000ff: Dangerous write
+# [cpu0] PMGR R 28e080200+0:32 = 0xf0000ff -> 0xf0000ff
+# [cpu0] PMGR R 28e080218+0:32 = 0xf0000ff -> 0xf0000ff
+# [cpu0] PMGR W 28e080218+0:32 = 0xf0000ff: Dangerous write
+# [cpu0] PMGR R 28e080218+0:32 = 0xf0000ff -> 0xf0000ff
+# [cpu0] PMGR R 28e0801d8+0:32 = 0xf0000ff -> 0xf0000ff
+# [cpu0] PMGR W 28e0801d8+0:32 = 0xf0000ff: Dangerous write
+# [cpu0] PMGR R 28e0801d8+0:32 = 0xf0000ff -> 0xf0000ff
+# [cpu0] PMGR R 28e0801f0+0:32 = 0xf0000ff -> 0xf0000ff
+# [cpu0] PMGR W 28e0801f0+0:32 = 0xf0000ff: Dangerous write
+# [cpu0] PMGR R 28e0801f0+0:32 = 0xf0000ff -> 0xf0000ff
+# [cpu0] PMGR R 28e080200+0:32 = 0xf0000ff -> 0xf0000ff
+# [cpu0] PMGR W 28e080200+0:32 = 0xf0000ff: Dangerous write
+# [cpu0] PMGR R 28e080200+0:32 = 0xf0000ff -> 0xf0000ff
+# [cpu0] PMGR R 28e080218+0:32 = 0xf0000ff -> 0xf0000ff
+# [cpu0] PMGR W 28e080218+0:32 = 0xf0000ff: Dangerous write
+# [cpu0] PMGR R 28e080218+0:32 = 0xf0000ff -> 0xf0000ff
+# [cpu0] PMGR R 28e0801d8+0:32 = 0xf0000ff -> 0xf0000ff
+# [cpu0] PMGR W 28e0801d8+0:32 = 0xf0000ff: Dangerous write
+# [cpu0] PMGR R 28e0801d8+0:32 = 0xf0000ff -> 0xf0000ff
+# [cpu0] PMGR R 28e0801f0+0:32 = 0xf0000ff -> 0xf0000ff
+# [cpu0] PMGR W 28e0801f0+0:32 = 0xf0000ff: Dangerous write
+# [cpu0] PMGR R 28e0801f0+0:32 = 0xf0000ff -> 0xf0000ff
+# [cpu0] PMGR R 28e080200+0:32 = 0xf0000ff -> 0xf0000ff
+# [cpu0] PMGR W 28e080200+0:32 = 0xf0000ff: Dangerous write
+# [cpu0] PMGR R 28e080200+0:32 = 0xf0000ff -> 0xf0000ff
+# [cpu0] PMGR R 28e0801d8+0:32 = 0xf0000ff -> 0xf0000ff
+# [cpu0] PMGR W 28e0801d8+0:32 = 0xf0000ff: Dangerous write
+# [cpu0] PMGR R 28e0801d8+0:32 = 0xf0000ff -> 0xf0000ff
+# [cpu0] PMGR R 28e580148+0:32 = 0xf0000ff -> 0xf0000ff
+# [cpu0] PMGR W 28e580148+0:32 = 0xf0000ff: Dangerous write
+# [cpu0] PMGR R 28e580148+0:32 = 0xf0000ff -> 0xf0000ff
+# [cpu0] PMGR R 28e580150+0:32 = 0xf0000ff -> 0xf0000ff
+# [cpu0] PMGR W 28e580150+0:32 = 0xf0000ff: Dangerous write
+# [cpu0] PMGR R 28e580150+0:32 = 0xf0000ff -> 0xf0000ff
+# [cpu0] PMGR R 28e580160+0:32 = 0xf0000ff -> 0xf0000ff
+# [cpu0] PMGR W 28e580160+0:32 = 0xf0000ff: Dangerous write
+# [cpu0] PMGR R 28e580160+0:32 = 0xf0000ff -> 0xf0000ff
+# [cpu0] Guest exception: EXCEPTION_LOWER/SYNC
+# [cpu0] Guest exception: EXCEPTION_LOWER/SYNC

@@ -1,0 +1,216 @@
+Fetching ADT (0x00070000 bytes)...
+Disable iodev IODEV.USB1
+Disable iodev IODEV.USB2
+Disable iodev IODEV.USB3
+Disable iodev IODEV.USB4
+Disable iodev IODEV.USB5
+Disable iodev IODEV.USB6
+Disable iodev IODEV.USB7
+Initializing hypervisor over iodev IODEV.USB0
+TTY> Starting secondary CPUs...
+TTY> Error getting cpu-uttdbg-reg property
+TTY> HV: Initializing for 42-bit PA range
+TTY> DEBUG: setting up HACR
+TTY> DEBUG: setting up PSCI
+TTY> PSCI DEBUG: topology tree selected
+TTY> PSCI DEBUG: allocating RAM for locks
+TTY> PSCI DEBUG: populating power domain tree
+TTY> PSCI DEBUG: current level is 2
+TTY> PSCI DEBUG: number of children in level 2 is 1
+TTY> PSCI DEBUG: initializing power domain node 0 with parent -1, at level 2
+TTY> PSCI DEBUG: current level is 1
+TTY> PSCI DEBUG: number of children in level 1 is 3
+TTY> PSCI DEBUG: initializing power domain node 1 with parent 0, at level 1
+TTY> PSCI DEBUG: initializing power domain node 2 with parent 0, at level 1
+TTY> PSCI DEBUG: initializing power domain node 3 with parent 0, at level 1
+TTY> PSCI DEBUG: current level is 0
+TTY> PSCI DEBUG: number of children in level 0 is 2
+TTY> PSCI DEBUG: initializing power domain node 0 with parent 1, at level 0
+TTY> PSCI DEBUG: initializing power domain node 1 with parent 1, at level 0
+TTY> PSCI DEBUG: number of children in level 0 is 4
+TTY> PSCI DEBUG: initializing power domain node 2 with parent 2, at level 0
+TTY> PSCI DEBUG: initializing power domain node 3 with parent 2, at level 0
+TTY> PSCI DEBUG: initializing power domain node 4 with parent 2, at level 0
+TTY> PSCI DEBUG: initializing power domain node 5 with parent 2, at level 0
+TTY> PSCI DEBUG: number of children in level 0 is 4
+TTY> PSCI DEBUG: initializing power domain node 6 with parent 3, at level 0
+TTY> PSCI DEBUG: initializing power domain node 7 with parent 3, at level 0
+TTY> PSCI DEBUG: initializing power domain node 8 with parent 3, at level 0
+TTY> PSCI DEBUG: initializing power domain node 9 with parent 3, at level 0
+TTY> PSCI DEBUG: updating power level limits
+TTY> PSCI DEBUG: getting pmgr path in ADT
+TTY> PSCI DEBUG: Number of cores for PSCI nodes is 10
+TTY> PSCI DEBUG: Number of clusters for PSCI nodes is 3
+TTY> PSCI DEBUG: Total number of nodes in power domain tree is 14 (10 cores, 3 clusters, 1 system)
+TTY> HV vGIC DEBUG: start
+TTY> HV vGIC DEBUG: setting up distributor
+TTY> HV vGIC DEBUG: mapping distributor into guest space
+TTY> HV vGIC DEBUG: setting up redistributors
+TTY> HV vGIC DEBUG: mapping redistributors into guest space
+TTY> HV: No ECV supported
+Mapping MMIO range: 0x200000000 .. 0x600000000
+Mapping MMIO range: 0x580000000 .. 0x700000000
+Mapping MMIO range: 0x700000000 .. 0x1680000000
+Removing ADT node /arm-io/dart-usb0
+Removing ADT node /arm-io/atc-phy0
+Removing ADT node /arm-io/usb-drd0
+Removing ADT node /arm-io/acio0
+Removing ADT node /arm-io/acio-cpu0
+Removing ADT node /arm-io/dart-acio0
+Removing ADT node /arm-io/apciec0
+Removing ADT node /arm-io/dart-apciec0
+Removing ADT node /arm-io/apciec0-piodma
+Removing ADT node /arm-io/i2c0/hpmBusManager/hpm0
+Removing ADT node /arm-io/i2c0/hpmBusManager1/hpm0
+Removing ADT node /arm-io/i2c3/hpmBusManager0/hpm0
+Removing ADT node /arm-io/nub-spmi-a0/hpm0
+Removing ADT node /arm-io/atc0-dpxbar
+Removing ADT node /arm-io/atc0-dpphy
+Removing ADT node /arm-io/atc0-dpin0
+Removing ADT node /arm-io/atc0-dpin1
+Removing ADT node /arm-io/atc-phy0
+LOAD: _HDR 16384 bytes from 0 to 0
+LOAD: TEXT 294912 bytes from 4000 to 4000
+LOAD: RODA 81920 bytes from 4c000 to 4c000
+LOAD: DATA 425984 bytes from 60000 to 60000
+ZERO: 294912 bytes from 0xc8000 to 0x110000
+LOAD: PYLD 1066774 bytes from c8000 to 110000
+SKIP: 66042090 bytes from 0x214716 to 0x4110000
+Total region size: 0x7d4000 bytes
+Physical memory: 0x1004096a680 .. 0x103cd8e8000
+Guest region start: 0x10041a32680
+Mapping guest physical memory...
+Unmapping TZ carveouts...
+  Unmap [0x103cd8f0000..0x103cf4f7fff]
+  Unmap [0x103cd8e8000..0x103cd8effff]
+  Unmap [0x103da658000..0x103ffe57fff]
+Loading kernel image (0x21471a bytes)...
+....................................................................................................................................................
+Copying SEPFW (0x578000 bytes)...
+Copying TrustCache (0x58000 bytes)...
+Copying preoslog (0x40000 bytes)...
+Adjusting addresses in ADT...
+Removing __OS_LOG from aop
+Removing __OS_LOG from iop-aop-nub
+Setting up bootargs at 0x10042202680...
+Setting secondary CPU RVBARs...
+  cpu1: [0x210150000] = 0x10041a36000
+  cpu2: [0x211050000] = 0x10041a36000
+  cpu3: [0x211150000] = 0x10041a36000
+  cpu4: [0x211250000] = 0x10041a36000
+  cpu5: [0x211350000] = 0x10041a36000
+  cpu6: [0x212050000] = 0x10041a36000
+  cpu7: [0x212150000] = 0x10041a36000
+  cpu8: [0x212250000] = 0x10041a36000
+  cpu9: [0x212350000] = 0x10041a36000
+Disabling other iodevs...
+ - IODEV.UART
+ - IODEV.FB
+ - IODEV.USB_VUART
+ - IODEV.USB1
+ - IODEV.USB2
+ - IODEV.USB3
+ - IODEV.USB4
+ - IODEV.USB5
+ - IODEV.USB6
+ - IODEV.USB7
+Doing essential MMIO remaps...
+Updating page tables...
+PT[200000000:23d29c044] -> HW:HW
+PT[23d29c044:23d29c048] -> RESERVED PMGR HACK
+PT[23d29c048:23d29c05c] -> HW:HW
+PT[23d29c05c:23d29c060] -> RESERVED PMGR HACK
+PT[23d29c060:28e0801d8] -> HW:HW
+PT[28e0801d8:28e0801dc] -> RESERVED PMGR HACK
+PT[28e0801dc:28e0801f0] -> HW:HW
+PT[28e0801f0:28e0801f4] -> RESERVED PMGR HACK
+PT[28e0801f4:28e080200] -> HW:HW
+PT[28e080200:28e080204] -> RESERVED PMGR HACK
+PT[28e080204:28e080218] -> HW:HW
+PT[28e080218:28e08021c] -> RESERVED PMGR HACK
+PT[28e08021c:28e080238] -> HW:HW
+PT[28e080238:28e08023c] -> RESERVED PMGR HACK
+PT[28e08023c:28e0d4000] -> HW:HW
+PT[28e0d4000:28e0d4020] -> RESERVED CPU_START
+PT[28e0d4020:28e580148] -> HW:HW
+PT[28e580148:28e58014c] -> RESERVED PMGR HACK
+PT[28e58014c:28e580150] -> HW:HW
+PT[28e580150:28e580154] -> RESERVED PMGR HACK
+PT[28e580154:28e580160] -> HW:HW
+PT[28e580160:28e580164] -> RESERVED PMGR HACK
+PT[28e580164:28e580180] -> HW:HW
+PT[28e580180:28e580184] -> RESERVED PMGR HACK
+PT[28e580184:28e580230] -> HW:HW
+PT[28e580230:28e580234] -> RESERVED PMGR HACK
+PT[28e580234:28e580240] -> HW:HW
+PT[28e580240:28e580244] -> RESERVED PMGR HACK
+PT[28e580244:292280088] -> HW:HW
+PT[292280088:29228008c] -> RESERVED PMGR HACK
+PT[29228008c:2922800d0] -> HW:HW
+PT[2922800d0:2922800d4] -> RESERVED PMGR HACK
+PT[2922800d4:39b200000] -> HW:HW
+PT[39b200000:39b204000] -> RESERVED VUART
+PT[39b204000:1680000000] -> HW:HW
+PT[10000000000:10002030000] -> HW:RAM-LOW
+PT[1004096a680:103cd8e8000] -> HW:RAM-HIGH
+PT[103cd8e8000:103cf4f8000] -> *UNMAPPED*
+PT[103cf4f8000:103da658000] -> HW:RAM-HIGH
+PT[103da658000:103ffe58000] -> *UNMAPPED*
+PT[103ffe58000:10400000000] -> HW:RAM-HIGH
+Uploading ADT (0x67da8 bytes)...
+Improving logo...
+Shutting down framebuffer...
+Enabling SPRR...
+Enabling GXF...
+Jumping to entrypoint at 0x10041a36e80
+TTY> HV: stage 1 translation failed at VA 0x0
+/bin/sh: /usr/local/opt/llvm/bin/clang: No such file or directory
+[cpu0] Guest exception: EXCEPTION_LOWER/SYNC
+  == Exception taken from EL1h ==
+  SPSR   = 0x40000005 (N=0, Z=1, C=0, V=0, TCO=0, DIT=0, UAO=0, PAN=0, SS=0, IL=0, SSBS=0, BTYPE=0, D=0, A=0, I=0, F=0, M=0x5(EL1h))
+  ELR    = 0x10041a65460 (0x10041a65460)
+  SP_EL1 = 0x10041b41fb0 (0x10041b41fb0)
+  ESR    = 0x93d38046 (ISS2=0x0, EC=0x24(DABORT_LOWER), IL=1, ISS=0x1d38046)
+  FAR    = 0x0
+    x0-x3 = 0000000000000000 0000010042202680 0000000000000480 0000000000000000
+    x4-x7 = 0000010041a36e80 0000000000000000 0000000000000005 0000000000000000
+   x8-x11 = 0000000000000000 00000000000c55b8 00000100052a4830 0000000000003f02
+  x12-x15 = 0000000080000000 0000000080003f02 000000000000001f 00000100052a45d8
+  x16-x19 = 0000010005be8030 00000100052a45d8 0000010005be0000 0000010042202680
+  x20-x23 = 0000010041af8000 0000010041a36e80 00000100052cff00 000001000528c370
+  x24-x27 = 0000010005284298 0000000000aa55ff 00000100052a0a9c 00000100052cfee8
+  x28-x30 = 00000000addedbad 0000010041b41fb0 0000010041a6544c
+
+  == Code context ==
+Traceback (most recent call last):
+  File "/Users/user/m1n1_windows/proxyclient/tools/run_guest.py", line 115, in <module>
+    hv.start()
+  File "/Users/user/m1n1_windows/proxyclient/m1n1/hv/__init__.py", line 2307, in start
+    self.p.hv_start(self.entry, self.guest_base + self.bootargs_off)
+  File "/Users/user/m1n1_windows/proxyclient/m1n1/proxy.py", line 1072, in hv_start
+    return self.request(self.P_HV_START, entry, *args)
+  File "/Users/user/m1n1_windows/proxyclient/m1n1/proxy.py", line 706, in request
+    return self._request(opcode, *args2, **kwargs)
+  File "/Users/user/m1n1_windows/proxyclient/m1n1/proxy.py", line 670, in _request
+    reply = self.iface.proxyreq(req, reboot=reboot, no_reply=no_reply, pre_reply=None)
+  File "/Users/user/m1n1_windows/proxyclient/m1n1/proxy.py", line 380, in proxyreq
+    return self.reply(self.REQ_PROXY)
+  File "/Users/user/m1n1_windows/proxyclient/m1n1/proxy.py", line 293, in reply
+    self.handle_boot(data)
+  File "/Users/user/m1n1_windows/proxyclient/m1n1/proxy.py", line 316, in handle_boot
+    self.handlers[(reason, code)](reason, code, info)
+  File "/Users/user/m1n1_windows/proxyclient/m1n1/hv/__init__.py", line 1343, in handle_exception
+    self.u.print_context(ctx, self.is_fault, sym=self.get_sym)
+  File "/Users/user/m1n1_windows/proxyclient/m1n1/proxyutils.py", line 326, in print_context
+    self.disassemble_at(ctx.elr_phys + 4 * off, num_ctx * 4, ctx.elr, ctx.elr + 4 * off, sym=sym)
+  File "/Users/user/m1n1_windows/proxyclient/m1n1/proxyutils.py", line 276, in disassemble_at
+    c = ARMAsm(".inst " + ",".join(str(i) for i in code), vstart)
+  File "/Users/user/m1n1_windows/proxyclient/m1n1/asm.py", line 17, in __init__
+    self.compile(source)
+  File "/Users/user/m1n1_windows/proxyclient/m1n1/asm.py", line 40, in compile
+    self._call(self.toolchain.CC, f"-c -o {self.ofile} {self.sfile}")
+  File "/Users/user/m1n1_windows/proxyclient/m1n1/asm.py", line 20, in _call
+    subprocess.check_call(program + " " + args, shell=True)
+  File "/Library/Developer/CommandLineTools/Library/Frameworks/Python3.framework/Versions/3.9/lib/python3.9/subprocess.py", line 373, in check_call
+    raise CalledProcessError(retcode, cmd)
+subprocess.CalledProcessError: Command '/usr/local/opt/llvm/bin/clang --target=aarch64-linux-gnu- -pipe -Wall -march=armv8.4-a -c -o /var/folders/cq/_sfln6yx3w5_9w91ng1jj3080000gq/T/tmp1p1wn6m1/b.o /var/folders/cq/_sfln6yx3w5_9w91ng1jj3080000gq/T/tmp1p1wn6m1/b.S' returned non-zero exit status 127.
