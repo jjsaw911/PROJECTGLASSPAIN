@@ -1,0 +1,529 @@
+From f754feab6d6805a90c3d3368c02a52394cfb8ec7 Mon Sep 17 00:00:00 2001
+From: jjsaw911 <67763726+jjsaw911@users.noreply.github.com>
+Date: Thu, 16 Jul 2026 22:21:35 -0500
+Subject: [PATCH] MacBookPro2021 (j316s/T6000): boot Mu UEFI to BDS + UEFI
+ Shell off USB under the m1n1 vGIC HV
+
+End-to-end bring-up fixes that take the j316s guest from an early DXE crash all
+the way to a UEFI Shell loaded off a USB stick (SEC -> PEI -> DXE -> ACPI -> BDS
+-> USB -> GPT -> FAT -> LoadImage), zero exceptions. Each fix is independent:
+
+- SimpleFbDxe / PrePi: publish the framebuffer via a standard gEfiGraphicsInfoHobGuid
+  HOB instead of dereferencing the raw PcdBootArgsPointer (which sits below the guest
+  RAM base and is unmapped at DXE under the HV). Fixes the SimpleFbDxe +0x32C8 fault.
+
+- AppleDTLib / PrePi / AppleSiliconPkg.dec: relocate the Apple Device Tree into
+  AllocatePages memory and hand its base to DXE via a new gAppleAdtHobGuid HOB; PrePi
+  uses ArmSetMemoryAttributes to map the ADT source before the copy (Mu's stage-1 does
+  not cover the full devtree_size at PcdAdtPointer post-MMU-enable). AppleDTLib
+  GpGetAdtBase() prefers the HOB, falls back to the PCD. Fixes AppleDartIoMmuDxe +0x2B50.
+
+- MacBookPro2021.fdf: re-enable the device-family ACPI tables (FADT) for the MacBook
+  Pro family; the j316s port had commented out the wrong-SoC TouchBar one, leaving
+  AcpiPlatform.c:711 to ASSERT on NOT_FOUND.
+
+- MacBookPro2021.dsc: PcdResetOnMemoryTypeInformationChange=FALSE (volatile NV vars made
+  the DXE core warm-reset in a loop at ReadyToBoot).
+
+- AppleUsbTypeCBringupDxe: bring up both data ports (usb-drd1 AND usb-drd2; was M1-Max
+  hardcoded to only drd1); null-check the ADT node; and re-apply the ATC-PHY + pipehandler
+  config after Dwc3XhciCoreInit with the host-mode NONSELECTED_OVERRIDE=0x8330 (release
+  the native USB2 host path; m1n1's 0x9332 is a device-mode/dummy config) so the xHCI
+  root port can reset a connected device.
+
+- AppleDartIoMmuDxe: null-check absent dart-usb nodes (was NULL-deref at +0x2C60), and set
+  up dart-usb2's DART bypass (the boot device's port; was skipped as an M1-Max assumption).
+
+Co-Authored-By: Claude Opus 4.8 <noreply@anthropic.com>
+---
+ Platform/MacBookPro2021Pkg/MacBookPro2021.dsc |  6 ++
+ Platform/MacBookPro2021Pkg/MacBookPro2021.fdf |  9 ++-
+ .../Apple/AppleSiliconPkg/AppleSiliconPkg.dec |  4 +
+ .../AppleDartIoMmuDxe/AppleDartIoMmuDxe.c     | 19 ++++-
+ .../AppleUsbTypeCBringupDxe.c                 | 74 ++++++++++++++++++-
+ .../Drivers/SimpleFbDxe/SimpleFbDxe.c         | 26 ++++++-
+ .../Drivers/SimpleFbDxe/SimpleFbDxe.inf       |  2 +
+ .../Library/AppleDTLib/AppleDTLib.c           | 33 ++++++++-
+ .../Library/AppleDTLib/AppleDTLib.inf         |  3 +
+ .../Apple/AppleSiliconPkg/PrePi/AdtParser.c   | 17 +++++
+ Silicon/Apple/AppleSiliconPkg/PrePi/PrePi.c   | 68 +++++++++++++++++
+ Silicon/Apple/AppleSiliconPkg/PrePi/PrePi.inf |  2 +
+ 12 files changed, 251 insertions(+), 12 deletions(-)
+
+diff --git a/Platform/MacBookPro2021Pkg/MacBookPro2021.dsc b/Platform/MacBookPro2021Pkg/MacBookPro2021.dsc
+index cdfffb7..584f4b3 100644
+--- a/Platform/MacBookPro2021Pkg/MacBookPro2021.dsc
++++ b/Platform/MacBookPro2021Pkg/MacBookPro2021.dsc
+@@ -42,6 +42,12 @@
+ 
+ 
+ [PcdsFixedAtBuild.common]
++  # GLASSPAIN: NV variables are volatile (PcdEmuVariableNvModeEnable=TRUE), so the
++  # MemoryTypeInformation UEFI var never persists. The DXE core therefore sees it "change"
++  # on every boot and, with this PCD default TRUE, warm-resets to re-pre-allocate memory ->
++  # an infinite reset loop at ReadyToBoot that never reaches the boot-media scan. Disable it
++  # for bring-up. (Long-term fix = persistent NV varstore.)
++  gEfiMdeModulePkgTokenSpaceGuid.PcdResetOnMemoryTypeInformationChange|FALSE
+   gAppleSiliconPkgTokenSpaceGuid.PcdSmbiosSystemModel|"MacBook Pro (16-inch, 2021)"
+   gAppleSiliconPkgTokenSpaceGuid.PcdSmbiosSystemModelNumber|"MacBookPro18,1/MacBookPro18,2"
+   gAppleSiliconPkgTokenSpaceGuid.PcdSmbiosSystemSku|"MacBook Pro (MacBookPro18,1/MacBookPro18,2)"
+diff --git a/Platform/MacBookPro2021Pkg/MacBookPro2021.fdf b/Platform/MacBookPro2021Pkg/MacBookPro2021.fdf
+index b71f693..bc7e9d5 100644
+--- a/Platform/MacBookPro2021Pkg/MacBookPro2021.fdf
++++ b/Platform/MacBookPro2021Pkg/MacBookPro2021.fdf
+@@ -227,7 +227,14 @@ FvNameGuid         = 84c90f2e-22a5-4c84-a199-a17f7ea7cf6d
+   INF MdeModulePkg/Universal/Acpi/BootGraphicsResourceTableDxe/BootGraphicsResourceTableDxe.inf
+   INF RuleOverride=ACPITABLE AppleSiliconPkg/AcpiTables/GenericAcpiTables.inf
+   INF RuleOverride=ACPITABLE MacBookPro2021Pkg/AcpiTables/DeviceAcpiTables.inf
+-  #INF RuleOverride=ACPITABLE MacBookProTouchBarFamilyPkg/AcpiTables/DeviceFamilyAcpiTables.inf (T8103 TouchBar leftover - not for j316s)
++  # GLASSPAIN: the j316s port commented this out (calling it a "T8103 TouchBar leftover"),
++  # which left AcpiPlatform's LocateFvInstanceWithDeviceFamilyTables() returning NOT_FOUND ->
++  # ASSERT at AcpiPlatform.c:711. This module is ALREADY built (its INF is in the DSC via the
++  # MacBookProTouchBarFamilyPkg include) and it carries the FILE_GUID that
++  # PcdDeviceFamilyAcpiTableStorageFile keys on (2f0f9a5f-...). Its FADT.aslc is the generic
++  # hardware-reduced-ACPI FADT (byte-identical to MacBookProFamilyPkg's), correct for j316s,
++  # so we just need it in the FD.
++  INF RuleOverride=ACPITABLE MacBookProTouchBarFamilyPkg/AcpiTables/DeviceFamilyAcpiTables.inf
+   INF RuleOverride=ACPITABLE T600XFamilyPkg/AcpiTables/CPUAcpiTables.inf
+   #
+   # SMBIOS Support
+diff --git a/Silicon/Apple/AppleSiliconPkg/AppleSiliconPkg.dec b/Silicon/Apple/AppleSiliconPkg/AppleSiliconPkg.dec
+index 9ebad3c..2d25dc0 100644
+--- a/Silicon/Apple/AppleSiliconPkg/AppleSiliconPkg.dec
++++ b/Silicon/Apple/AppleSiliconPkg/AppleSiliconPkg.dec
+@@ -10,6 +10,10 @@
+ [Guids.common]
+   gAppleSiliconPkgTokenSpaceGuid = { 0xdac05d5e, 0x6b59, 0x4731, { 0x83, 0xf4, 0xfb, 0x40, 0x05, 0xb5, 0xcc, 0xdc } }
+   gAppleSiliconPkgEmbeddedRamdiskGuid = { 0x650b7cd0, 0x94f8, 0x46cc, { 0x88, 0xde, 0x8c, 0x19, 0x9d, 0x41, 0xed, 0xa3} }
++  # GLASSPAIN: carries the relocated Apple Device Tree (ADT) from PrePi into mapped
++  # DXE memory, so AppleDTLib consumers do not dereference the fixed PcdAdtPointer
++  # (0x10002100000) that is unmapped at DXE under the m1n1 hypervisor.
++  gAppleAdtHobGuid = { 0x9fea3148, 0x7aea, 0x48fd, { 0x99, 0xab, 0xcf, 0x11, 0x95, 0xf1, 0xbb, 0xd3 } }
+   gAppleSiliconPkgEmbeddedUsbFirmwareGuid = { 0xd730ab59, 0x670e, 0x4a92, { 0x84, 0x75, 0xb3, 0x19, 0x39, 0xd0, 0x5b, 0xb4 } }
+   
+ [Protocols]
+diff --git a/Silicon/Apple/AppleSiliconPkg/Drivers/AppleDartIoMmuDxe/AppleDartIoMmuDxe.c b/Silicon/Apple/AppleSiliconPkg/Drivers/AppleDartIoMmuDxe/AppleDartIoMmuDxe.c
+index 3d15a23..e9b6c29 100644
+--- a/Silicon/Apple/AppleSiliconPkg/Drivers/AppleDartIoMmuDxe/AppleDartIoMmuDxe.c
++++ b/Silicon/Apple/AppleSiliconPkg/Drivers/AppleDartIoMmuDxe/AppleDartIoMmuDxe.c
+@@ -395,16 +395,33 @@ AppleDartIoMmuDxeInitialize(
+         //
+         // to avoid killing the serial console from UART proxy - leave darts for DFU ports alone.
+         //
+-        if(DartIndex == 0 || DartIndex == 1 || DartIndex == 4 || DartIndex == 5) {
++        // GLASSPAIN: skip ONLY dart-usb0 (DartIndex 0,1) = the DFU/tether port (leave it alone so
++        // the m1n1 uartproxy serial link survives). This also USED to skip 4,5 (dart-usb2) as an
++        // M1 Max assumption, which dropped the j316s USB boot device's DART -> its xHCI DMA never
++        // got bypass mode. Set up dart-usb1 AND dart-usb2.
++        if(DartIndex == 0 || DartIndex == 1) {
+             DEBUG((DEBUG_INFO, "Skipping DFU port DART %d\n", DartIndex));
+             continue;
+         }
++        //
++        // GLASSPAIN: an absent dart-usb{N} (dt_get returned NULL in the first loop) was passed
++        // straight to dt_node_prop() below, which walked a NULL node -> data abort at
++        // AppleDartIoMmuDxe+0x2C60 (ESR EC=0x25, FAR_EL1=0). Skip absent nodes instead of crashing.
++        //
++        if(DartNode[DartIndex / 2] == NULL) {
++            DEBUG((DEBUG_INFO, "DART node for usb index %d absent, skipping\n", DartIndex / 2));
++            continue;
++        }
+         //DEBUG((DEBUG_INFO, "Test0\n"));
+         DartInfo[DartIndex].BaseAddress = DartReg[DartIndex];
+ 
+         char *CompatibleStr;
+         size_t CompatibleStrLength = 0;
+         CompatibleStr = dt_node_prop(DartNode[DartIndex / 2], "compatible", &CompatibleStrLength);
++        if(CompatibleStr == NULL) {
++            DEBUG((DEBUG_INFO, "DART node for usb index %d has no 'compatible', skipping\n", DartIndex / 2));
++            continue;
++        }
+ 
+         if( !AsciiStrCmp(CompatibleStr ,"dart,t8110")) {
+             //
+diff --git a/Silicon/Apple/AppleSiliconPkg/Drivers/AppleUsbTypeCBringupDxe/AppleUsbTypeCBringupDxe.c b/Silicon/Apple/AppleSiliconPkg/Drivers/AppleUsbTypeCBringupDxe/AppleUsbTypeCBringupDxe.c
+index 35100c4..bd917b6 100644
+--- a/Silicon/Apple/AppleSiliconPkg/Drivers/AppleUsbTypeCBringupDxe/AppleUsbTypeCBringupDxe.c
++++ b/Silicon/Apple/AppleSiliconPkg/Drivers/AppleUsbTypeCBringupDxe/AppleUsbTypeCBringupDxe.c
+@@ -213,16 +213,33 @@ AppleUsbTypeCBringupDxeBringupCallback(IN EFI_EVENT Event, IN VOID *Context)
+   NumDwc3Controllers = PcdGet32(PcdAppleNumDwc3Controllers);
+ 
+   for(UINT32 Dwc3Index = 0; Dwc3Index < NumDwc3Controllers; Dwc3Index++) {
+-    if((Dwc3Index == 0) || (Dwc3Index == 2)) {
++    if(Dwc3Index == 0) {
+       //
+-      // skip DWC3 0, it seems to be in charge of the DFU port.
++      // Skip DWC3 0 = the DFU/restore port (also the m1n1 proxy gadget port on the tether);
++      // bringing it up as an xHCI host would conflict with the debug link.
++      // GLASSPAIN: register index 1 AND 2 (both real data ports on j316s, ADT usb-drd1 @
++      // 0xB02280000 / usb-drd2 @ 0xF02280000) so a USB boot device enumerates regardless of
++      // which of the two data Type-C ports it is plugged into. (Was: also skipped index 2 --
++      // an M1 Max assumption that dropped a working T6000 data port.)
+       //
+       continue;
+     }
+ 
+     AsciiSPrint(Dwc3RegNodeName, ARRAY_SIZE(Dwc3RegNodeName), "usb-drd%d", Dwc3Index);
+     dt_node_t *Dwc3Node = dt_get(Dwc3RegNodeName);
+- 
++
++    //
++    // GLASSPAIN: if the ADT node for this port is absent (dt_get returned NULL -- seen for
++    // usb-drd1 on some boots, same as "DART node for usb index 1 absent"), do NOT hand a NULL
++    // node to dt_node_reg(): it walks the node and dereferences NULL -> data abort at
++    // AppleUsbTypeCBringupDxe+0x2EE4 (ESR EC=0x25, FAR_EL1=0). Skip the absent port; the other
++    // data port (e.g. usb-drd2, the card) still gets brought up.
++    //
++    if (Dwc3Node == NULL) {
++      DEBUG((DEBUG_INFO, "AppleUsbTypeCBringupDxeBringupCallback: usb-drd%d node absent, skipping\n", Dwc3Index));
++      continue;
++    }
++
+     dt_node_reg(Dwc3Node, 0, &Dwc3ControllerBaseAddr, NULL);
+ 
+     Dwc3ControllerRegSize = 0x100000;//TODO: get from ADT
+@@ -232,13 +249,62 @@ AppleUsbTypeCBringupDxeBringupCallback(IN EFI_EVENT Event, IN VOID *Context)
+     // Register the controller as a non-registerable XHCI DMA-coherent controller. (All DMA on Apple systems must be cache-coherent)
+     // Note: if this doesn't end up working, change the DMA type to non-coherent as one of the first steps to try.
+     //
+-    Status = RegisterNonDiscoverableMmioDevice(NonDiscoverableDeviceTypeXhci, 
++    Status = RegisterNonDiscoverableMmioDevice(NonDiscoverableDeviceTypeXhci,
+              NonDiscoverableDeviceDmaTypeCoherent,
+              AppleUsbTypeCBringupDxeInitializeUsbController(Dwc3ControllerBaseAddr),
+              NULL,
+              1,
+              Dwc3ControllerBaseAddr,
+              Dwc3ControllerRegSize);
++
++    //
++    // GLASSPAIN: AppleUsbTypeCBringupDxeInitializeUsbController() above ran Dwc3XhciCoreInit ->
++    // Dwc3ControllerSoftReset, which soft-resets the DWC3 core AND toggles the USB2/USB3 PHY
++    // reset. On Apple Silicon that disturbs the ATC (Apple Type-C) PHY + the DWC3 "pipehandler"
++    // PHY mux, so the xHCI root port can no longer drive a port reset ("UsbRootHubResetPort:
++    // failed to start reset" -> "failed to reset port - Time out") even though the device is
++    // physically connected. Re-apply the exact ATC PHY + pipehandler config that m1n1's
++    // usb_phy_bringup() does, but NOW (after the DWC3 soft-reset) so it sticks through the later
++    // XhciDxe port reset. Power is already on (iBoot brings the PHY to USB2), so this is just the
++    // register config -- no PMGR power-enable needed. atc-phy{idx} reg[0] = ATC base;
++    // usb-drd{idx} reg[3] = the pipehandler block.
++    //
++    {
++      CHAR8       AtcNodeName[24];
++      dt_node_t  *AtcNode;
++      UINT64      AtcBase = 0;
++      UINT64      PipehandlerBase = 0;
++
++      AsciiSPrint (AtcNodeName, ARRAY_SIZE (AtcNodeName), "atc-phy%d", Dwc3Index);
++      AtcNode = dt_get (AtcNodeName);
++      if (AtcNode != NULL) {
++        dt_node_reg (AtcNode, 0, &AtcBase, NULL);
++      }
++      dt_node_reg (Dwc3Node, 3, &PipehandlerBase, NULL);
++
++      if ((AtcBase != 0) && (PipehandlerBase != 0)) {
++        MmioWrite32 ((UINTN)AtcBase + 0x08, 0x01c1000f);
++        MmioWrite32 ((UINTN)AtcBase + 0x04, 0x00000003);
++        MmioWrite32 ((UINTN)AtcBase + 0x04, 0x00000000);
++        MmioWrite32 ((UINTN)AtcBase + 0x1c, 0x008c0813);
++        MmioWrite32 ((UINTN)AtcBase + 0x00, 0x00000002);
++        MmioWrite32 ((UINTN)PipehandlerBase + 0x0c, 0x00000022); // PIPEHANDLER_MUX_CTRL = DUMMY
++        MmioWrite32 ((UINTN)PipehandlerBase + 0x1c, 0x00000001); // PIPEHANDLER_AON_GEN = DWC3_RESET_N (deassert)
++        // GLASSPAIN: NONSELECTED_OVERRIDE = 0x8330, NOT m1n1's 0x9332. 0x9332 is m1n1's DEVICE/dummy
++        // config (bit15 DUMMY_PHY_EN, bit12 NATIVE_RESET=holds the real ATC USB host path in reset,
++        // nibble[3:0]=native power-down) — m1n1 only runs a USB2 gadget, never a host. For a USB2-HS
++        // HOST port we must RELEASE the native path: 0x8330 = 0x9332 & ~(bit12 | 0xf) clears
++        // NATIVE_RESET + native power-down. (Timing: the guest's later XhcResetHC re-glitches this,
++        // so the x86 host VUART-hook re-applies the same value AFTER HCRST; this firmware write is
++        // the correct value for reference / earliest opportunity.)
++        MmioWrite32 ((UINTN)PipehandlerBase + 0x20, 0x00008330); // PIPEHANDLER_NONSELECTED_OVERRIDE (host: native path released)
++        DEBUG ((DEBUG_INFO, "GLASSPAIN: re-poked ATC PHY for usb-drd%d (atc 0x%llx, pipe 0x%llx)\n",
++                Dwc3Index, AtcBase, PipehandlerBase));
++      } else {
++        DEBUG ((DEBUG_ERROR, "GLASSPAIN: ATC PHY re-poke skipped for usb-drd%d (atc 0x%llx pipe 0x%llx)\n",
++                Dwc3Index, AtcBase, PipehandlerBase));
++      }
++    }
+   }
+   return;
+ } 
+diff --git a/Silicon/Apple/AppleSiliconPkg/Drivers/SimpleFbDxe/SimpleFbDxe.c b/Silicon/Apple/AppleSiliconPkg/Drivers/SimpleFbDxe/SimpleFbDxe.c
+index f1a8637..1d2d351 100644
+--- a/Silicon/Apple/AppleSiliconPkg/Drivers/SimpleFbDxe/SimpleFbDxe.c
++++ b/Silicon/Apple/AppleSiliconPkg/Drivers/SimpleFbDxe/SimpleFbDxe.c
+@@ -13,8 +13,10 @@
+ #include <Library/UefiBootServicesTableLib.h>
+ #include <Library/UefiLib.h>
+ #include <Library/AppleDTLib.h>
++#include <Library/HobLib.h>
+ 
+ #include <Protocol/GraphicsOutput.h>
++#include <Guid/GraphicsInfoHob.h>
+ 
+ /// Defines
+ /*
+@@ -173,10 +175,26 @@ SimpleFbDxeInitialize(
+ 
+   
+   
+-  struct boot_args *BootArgs = (struct boot_args *)FixedPcdGet64(PcdBootArgsPointer);
+-  UINT64 FramebufferAddr   = BootArgs->video.base;
+-  UINT32 FramebufferWidth  = BootArgs->video.width;
+-  UINT32 FramebufferHeight = BootArgs->video.height;
++  //
++  // GLASSPAIN: read the framebuffer geometry from the graphics-info HOB that PrePi
++  // published, instead of dereferencing the raw boot_args pointer (PcdBootArgsPointer).
++  // That pointer sits below the guest RAM base and is not mapped at DXE under the m1n1
++  // hypervisor, so touching it faults (was: Synchronous Exception in SimpleFbDxe).
++  //
++  EFI_PEI_GRAPHICS_INFO_HOB *GfxHob = NULL;
++  VOID                      *HobPtr = GetFirstGuidHob(&gEfiGraphicsInfoHobGuid);
++
++  if (HobPtr != NULL) {
++    GfxHob = (EFI_PEI_GRAPHICS_INFO_HOB *)GET_GUID_HOB_DATA(HobPtr);
++  }
++  if (GfxHob == NULL) {
++    DEBUG((EFI_D_ERROR, "SimpleFbDxe: graphics-info HOB not found\n"));
++    return EFI_DEVICE_ERROR;
++  }
++
++  UINT64 FramebufferAddr   = GfxHob->FrameBufferBase;
++  UINT32 FramebufferWidth  = GfxHob->GraphicsMode.HorizontalResolution;
++  UINT32 FramebufferHeight = GfxHob->GraphicsMode.VerticalResolution;
+ 
+   DEBUG((EFI_D_INFO, "SimpleFbDxe: Framebuffer parameters, Base: 0x%llx, Width, %d, Height %d\n", FramebufferAddr, FramebufferWidth, FramebufferHeight));
+ 
+diff --git a/Silicon/Apple/AppleSiliconPkg/Drivers/SimpleFbDxe/SimpleFbDxe.inf b/Silicon/Apple/AppleSiliconPkg/Drivers/SimpleFbDxe/SimpleFbDxe.inf
+index f13dfd3..bfeb442 100644
+--- a/Silicon/Apple/AppleSiliconPkg/Drivers/SimpleFbDxe/SimpleFbDxe.inf
++++ b/Silicon/Apple/AppleSiliconPkg/Drivers/SimpleFbDxe/SimpleFbDxe.inf
+@@ -31,6 +31,7 @@
+   FrameBufferBltLib
+   PcdLib
+   AppleDTLib
++  HobLib
+ 
+ [Protocols]
+   gEfiGraphicsOutputProtocolGuid ## PRODUCES
+@@ -42,6 +43,7 @@
+ 
+ [Guids]
+   gEfiMdeModulePkgTokenSpaceGuid
++  gEfiGraphicsInfoHobGuid            ## CONSUMES  ## HOB (GLASSPAIN: framebuffer info)
+ 
+ [Pcd]
+   gAppleSiliconPkgTokenSpaceGuid.PcdBootArgsPointer
+diff --git a/Silicon/Apple/AppleSiliconPkg/Library/AppleDTLib/AppleDTLib.c b/Silicon/Apple/AppleSiliconPkg/Library/AppleDTLib/AppleDTLib.c
+index 41c42c2..6497e61 100644
+--- a/Silicon/Apple/AppleSiliconPkg/Library/AppleDTLib/AppleDTLib.c
++++ b/Silicon/Apple/AppleSiliconPkg/Library/AppleDTLib/AppleDTLib.c
+@@ -31,6 +31,14 @@
+ #include <Library/BaseMemoryLib.h>
+ #include <Library/PcdLib.h>
+ #include <Library/DebugLib.h>
++// GLASSPAIN: HobLib/PiHob need the PI/UEFI phase types (EFI_BOOT_MODE, EFI_MEMORY_TYPE),
++// but this is a MODULE_TYPE=BASE file that otherwise only pulls in <Base.h>. Include the
++// individual (phase-agnostic) type headers so the HOB lookup compiles in SEC/PEI and DXE.
++#include <Uefi/UefiBaseType.h>
++#include <Uefi/UefiMultiPhase.h>
++#include <Pi/PiBootMode.h>
++#include <Pi/PiHob.h>
++#include <Library/HobLib.h>
+ #include <Library/AppleDTLib.h>
+ 
+ 
+@@ -303,6 +311,27 @@ static int dt_node_parent_cb(void *a, dt_node_t *node, int depth)
+     return 0;
+ }
+ 
++//
++// GLASSPAIN: resolve the ADT root. Prefer the relocated ADT that PrePi published in
++// gAppleAdtHobGuid (a pointer into mapped DXE memory); fall back to the fixed
++// PcdAdtPointer when no HOB is present (the PEI/PrePi phase, before the HOB exists,
++// where that fixed pointer is still mapped). Cached per module.
++//
++STATIC dt_node_t *mGpAdtBase = NULL;
++
++STATIC dt_node_t *GpGetAdtBase(VOID)
++{
++    if (mGpAdtBase == NULL) {
++        VOID *Hob = GetFirstGuidHob(&gAppleAdtHobGuid);
++        if (Hob != NULL) {
++            mGpAdtBase = (dt_node_t *)(UINTN)(*(UINT64 *)GET_GUID_HOB_DATA(Hob));
++        } else {
++            mGpAdtBase = (dt_node_t *)(UINTN)FixedPcdGet64(PcdAdtPointer);
++        }
++    }
++    return mGpAdtBase;
++}
++
+ dt_node_t* dt_node_parent(dt_node_t *node)
+ {
+     // Parsing the tree again just to find the parent node is really ugly and inefficient, but for now we're stuck with this.
+@@ -312,13 +341,13 @@ dt_node_t* dt_node_parent(dt_node_t *node)
+     // The problem is that we currently allow clients to directly modify DeviceTree velues and we will need that
+     // in one form or another regardless, so we'd have to think about how to design such a writeback.
+     dt_node_parent_cb_t arg = { .target = node };
+-    dt_parse((dt_node_t*)FixedPcdGet64(PcdAdtPointer), 0, NULL, &dt_node_parent_cb, &arg, NULL, NULL);
++    dt_parse(GpGetAdtBase(), 0, NULL, &dt_node_parent_cb, &arg, NULL, NULL);
+     return arg.parent;
+ }
+ 
+ dt_node_t* dt_get(const char *name)
+ {
+-    return dt_node((dt_node_t*)FixedPcdGet64(PcdAdtPointer), name);
++    return dt_node(GpGetAdtBase(), name);
+ }
+ 
+ void* dt_node_prop(dt_node_t *node, const char *prop, size_t *size)
+diff --git a/Silicon/Apple/AppleSiliconPkg/Library/AppleDTLib/AppleDTLib.inf b/Silicon/Apple/AppleSiliconPkg/Library/AppleDTLib/AppleDTLib.inf
+index e66e413..dcb808a 100644
+--- a/Silicon/Apple/AppleSiliconPkg/Library/AppleDTLib/AppleDTLib.inf
++++ b/Silicon/Apple/AppleSiliconPkg/Library/AppleDTLib/AppleDTLib.inf
+@@ -41,6 +41,9 @@
+   HobLib
+   CompilerIntrinsicsLib
+ 
++[Guids]
++  gAppleAdtHobGuid                   ## CONSUMES  ## HOB (GLASSPAIN: relocated ADT base)
++
+ [Pcd.common]
+   gAppleSiliconPkgTokenSpaceGuid.PcdAdtPointer
+   gAppleSiliconPkgTokenSpaceGuid.PcdBootArgsPointer
+\ No newline at end of file
+diff --git a/Silicon/Apple/AppleSiliconPkg/PrePi/AdtParser.c b/Silicon/Apple/AppleSiliconPkg/PrePi/AdtParser.c
+index 347e917..5e3d9d1 100644
+--- a/Silicon/Apple/AppleSiliconPkg/PrePi/AdtParser.c
++++ b/Silicon/Apple/AppleSiliconPkg/PrePi/AdtParser.c
+@@ -12,6 +12,17 @@
+ 
+ #define ALIGN_UP(x, a)   (((x) + ((a) - 1)) & ~((a) - 1))
+ 
++//
++// GLASSPAIN: carry the panel geometry from EarlySetup (which still has a valid
++// boot_args pointer) to Main() in PrePi.c (same module), which publishes a
++// graphics-info HOB after the HOB list exists. The raw boot_args pointer
++// (PcdBootArgsPointer) sits below the guest RAM base and is NOT mapped at DXE
++// under the m1n1 hypervisor, so DXE drivers must not dereference it.
++//
++UINT32  gGpFramebufferWidth  = 0;
++UINT32  gGpFramebufferHeight = 0;
++UINT32  gGpAdtSize           = 0;   // devtree_size, for the ADT relocation HOB built in Main()
++
+ BOOLEAN
+ EarlySetup (
+   IN VOID     *BootArgsAddr,
+@@ -39,6 +50,12 @@ EarlySetup (
+   PatchPcdSet64(PcdFrameBufferAddress, BootArgs->video.base);
+   PatchPcdSet64(PcdFrameBufferSize, ALIGN_UP(BootArgs->video.stride * BootArgs->video.height, 0x4000)); // for notched/internal displays, the FB size has to be aligned up!
+ 
++  // GLASSPAIN: stash the real panel geometry for the graphics-info HOB built in Main().
++  gGpFramebufferWidth  = (UINT32)BootArgs->video.width;
++  gGpFramebufferHeight = (UINT32)BootArgs->video.height;
++  // GLASSPAIN: stash the ADT size so Main() can relocate the device tree into a HOB.
++  gGpAdtSize           = (UINT32)BootArgs->devtree_size;
++
+   DEBUG((EFI_D_INFO | EFI_D_LOAD | EFI_D_ERROR, "Framebuffer address loaded to PCDs: 0x%llx (size 0x%llx)\n", PcdGet64(PcdFrameBufferAddress), PcdGet64(PcdFrameBufferSize)));
+ 
+   return TRUE;
+diff --git a/Silicon/Apple/AppleSiliconPkg/PrePi/PrePi.c b/Silicon/Apple/AppleSiliconPkg/PrePi/PrePi.c
+index 7a97b84..2fab30e 100644
+--- a/Silicon/Apple/AppleSiliconPkg/PrePi/PrePi.c
++++ b/Silicon/Apple/AppleSiliconPkg/PrePi/PrePi.c
+@@ -33,6 +33,15 @@
+ #include <Library/PrePiHobListPointerLib.h>
+ #include <Library/PrePiLib.h>
+ #include <Library/SerialPortLib.h>
++#include <Library/ArmMmuLib.h>
++#include <Guid/GraphicsInfoHob.h>
++#include <Protocol/GraphicsOutput.h>
++
++// GLASSPAIN: panel geometry + ADT size captured by EarlySetup() in AdtParser.c (same module).
++extern UINT32  gGpFramebufferWidth;
++extern UINT32  gGpFramebufferHeight;
++extern UINT32  gGpAdtSize;
++extern EFI_GUID  gAppleAdtHobGuid;
+ 
+ UINT32 InitializeUART(VOID);
+ 
+@@ -104,6 +113,65 @@ VOID Main(IN VOID *StackBase, IN UINTN StackSize, IN VOID *DeviceTreePtr, IN UIN
+     BuildStackHob((UINT64)StackBase, StackSize);
+     BuildCpuHob(ArmGetPhysicalAddressBits(), PcdGet8(PcdPrePiCpuIoSize));
+ 
++    //
++    // GLASSPAIN: publish the framebuffer via the standard graphics-info HOB so DXE
++    // drivers (SimpleFbDxe) consume it from mapped HOB memory instead of dereferencing
++    // the raw boot_args pointer (PcdBootArgsPointer), which is below the guest RAM base
++    // and unmapped at DXE under the m1n1 hypervisor. Base/size were patched into the
++    // (module-local) PCDs by EarlySetup(); width/height came across in module globals.
++    //
++    {
++      EFI_PEI_GRAPHICS_INFO_HOB  GfxInfo;
++      ZeroMem(&GfxInfo, sizeof(GfxInfo));
++      GfxInfo.FrameBufferBase                     = PcdGet64(PcdFrameBufferAddress);
++      GfxInfo.FrameBufferSize                     = (UINT32)PcdGet64(PcdFrameBufferSize);
++      GfxInfo.GraphicsMode.Version                = 0;
++      GfxInfo.GraphicsMode.HorizontalResolution   = gGpFramebufferWidth;
++      GfxInfo.GraphicsMode.VerticalResolution     = gGpFramebufferHeight;
++      GfxInfo.GraphicsMode.PixelFormat            = PixelBlueGreenRedReserved8BitPerColor;
++      GfxInfo.GraphicsMode.PixelsPerScanLine      = gGpFramebufferWidth;
++      DEBUG((EFI_D_INFO | EFI_D_LOAD, "Glasspain: graphics-info HOB base=0x%llx size=0x%x %ux%u\n",
++             GfxInfo.FrameBufferBase, GfxInfo.FrameBufferSize,
++             gGpFramebufferWidth, gGpFramebufferHeight));
++      BuildGuidDataHob(&gEfiGraphicsInfoHobGuid, &GfxInfo, sizeof(GfxInfo));
++    }
++
++    //
++    // GLASSPAIN: relocate the Apple Device Tree (ADT) into mapped DXE memory and hand
++    // its address to DXE via a HOB. EarlySetup() copied the ADT to the fixed
++    // PcdAdtPointer (0x10002100000), which is not mapped at DXE under the m1n1
++    // hypervisor -> every AppleDTLib consumer (dt_get/dt_node_parent) faulted walking it
++    // (e.g. AppleDartIoMmuDxe +0x2B50). Copy it now (still mapped in PEI) into pages that
++    // persist as ordinary DXE memory, and publish the new base in gAppleAdtHobGuid.
++    // The ADT can exceed the 64KB GUID-HOB limit, so we HOB the pointer, not the blob.
++    //
++    {
++      UINT64  AdtSrc = FixedPcdGet64(PcdAdtPointer);
++      if (gGpAdtSize != 0 && AdtSrc != 0) {
++        //
++        // GLASSPAIN: this code runs AFTER Mu enabled its own MMU, and Mu's stage-1 tables
++        // do NOT cover the full devtree_size at PcdAdtPointer (they map most of it but the
++        // last page faulted: FAR=PcdAdtPointer+0x6FFF8). EarlySetup wrote the ADT here fine
++        // pre-MMU. Create a cached mapping for the exact ADT extent so the CopyMem below can
++        // read every byte. The IPA is backed by the hypervisor's stage-2 (it was a stage-1
++        // fault, not stage-2).
++        //
++        ArmSetMemoryAttributes (AdtSrc, ALIGN_VALUE ((UINT64)gGpAdtSize, EFI_PAGE_SIZE), EFI_MEMORY_WB, 0);
++
++        VOID  *AdtBuf = AllocatePages(EFI_SIZE_TO_PAGES(gGpAdtSize));
++        if (AdtBuf != NULL) {
++          UINT64  AdtHobData;
++          CopyMem(AdtBuf, (VOID *)(UINTN)AdtSrc, gGpAdtSize);
++          AdtHobData = (UINT64)(UINTN)AdtBuf;
++          BuildGuidDataHob(&gAppleAdtHobGuid, &AdtHobData, sizeof(AdtHobData));
++          DEBUG((EFI_D_INFO | EFI_D_LOAD, "Glasspain: ADT relocated %u bytes 0x%llx -> 0x%llx (HOB)\n",
++                 gGpAdtSize, AdtSrc, AdtHobData));
++        } else {
++          DEBUG((EFI_D_ERROR, "Glasspain: ADT relocation AllocatePages(%u) failed\n", gGpAdtSize));
++        }
++      }
++    }
++
+     DEBUG((EFI_D_INFO | EFI_D_LOAD, "Setting boot mode to default settings...\n"));
+     SetBootMode(BOOT_WITH_DEFAULT_SETTINGS);
+ 
+diff --git a/Silicon/Apple/AppleSiliconPkg/PrePi/PrePi.inf b/Silicon/Apple/AppleSiliconPkg/PrePi/PrePi.inf
+index 6633f69..c678a31 100644
+--- a/Silicon/Apple/AppleSiliconPkg/PrePi/PrePi.inf
++++ b/Silicon/Apple/AppleSiliconPkg/PrePi/PrePi.inf
+@@ -52,6 +52,8 @@
+ [Guids]
+   gEfiSystemNvDataFvGuid
+   gEfiVariableGuid
++  gEfiGraphicsInfoHobGuid            ## PRODUCES  ## HOB (GLASSPAIN: framebuffer info for DXE)
++  gAppleAdtHobGuid                   ## PRODUCES  ## HOB (GLASSPAIN: relocated ADT base for DXE)
+ 
+ [Pcd]
+ 
+-- 
+2.50.1 (Apple Git-155)
+
