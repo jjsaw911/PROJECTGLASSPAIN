@@ -1,0 +1,51 @@
+GLASSPAIN run13 — GO SHEET
+==========================
+Prepared by target-side (M1) Claude after SSHing into the x86 host and
+inspecting its disk directly. Everything below is verified, not theory.
+
+
+WHAT WAS ACTUALLY WRONG (why runs 8–12 "loaded nothing")
+--------------------------------------------------------
+- ~/m1n1_windows/build/  DID NOT EXIST on the x86. run_guest_kernel.sh
+  chainloads ../../build/m1n1.bin — so there was NO binary to load.
+- The good instrumented image (sha 2f6d9462, ver 1e1c7e8-dirty, contains
+  "GP: GLASSPAIN host build ALIVE (run12)") was sitting in ~/.Trash.
+- The x86 m1n1_windows tree is stock b791225 — NOT the instrumented branch,
+  so it CANNOT rebuild the GP image locally; the .bin is uploaded prebuilt.
+
+=> It was never a chainload/reload-vs-call bug, and never a reason to
+   re-bless the M1. The "blessed 7844aaf" theory is wrong: chainload reload
+   (P_VECTOR) jumps to the RAM stub exactly like call — it does not read any
+   blessed image from storage. There was simply no binary staged.
+
+
+WHAT'S ALREADY FIXED (done over SSH, verified)
+----------------------------------------------
+- Restored good binary to:  ~/m1n1_windows/build/m1n1.bin
+      sha256  = 2f6d9462850ff802fcc75db8a7599324d02b7ab3322c96172c5880142d1fa5f8
+      version = 1e1c7e8-dirty
+      strings = "GP: GLASSPAIN host build ALIVE (run12)"
+- Protected backup: ~/glasspain-run13-results/m1n1-GOOD-2f6d9462.bin
+- Directive left on x86: ~/M1-DIRECTIVE-run13.txt
+
+
+PASTE THIS TO THE x86 AGENT (before rebooting)
+----------------------------------------------
+cat ~/M1-DIRECTIVE-run13.txt and follow it. build/m1n1.bin is already
+staged — do NOT rebuild, move, or trash it. Verify:
+    shasum -a 256 ~/m1n1_windows/build/m1n1.bin
+    strings ~/m1n1_windows/build/m1n1.bin | grep GLASSPAIN
+Required: sha == 2f6d9462... and a GLASSPAIN line prints. Then run
+run_guest_kernel.sh EXACTLY as before — no -c, no re-bless, no flag changes.
+Report the boot banner version and any GP: lines verbatim.
+
+
+THEN (Joseph)
+-------------
+1. Boot this M1 into Glasspain proxy mode.
+2. Let the x86 run the tether as above.
+
+SUCCESS = boot banner shows  1e1c7e8-dirty  AND the GP: lines fire
+          (GP: hv_start entry / GP:hvinit ...).
+That means the instrumented HV is finally running — the thing we've been
+unable to prove since run 8.

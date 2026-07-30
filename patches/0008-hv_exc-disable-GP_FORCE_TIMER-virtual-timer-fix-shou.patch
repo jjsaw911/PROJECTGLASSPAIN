@@ -1,0 +1,26 @@
+From 79d5551877e9ef6f7108161d4dd37d3f181a52d3 Mon Sep 17 00:00:00 2001
+From: Joseph Sawyer <joseph.sawyer@outlook.com>
+Date: Fri, 10 Jul 2026 18:32:23 -0500
+Subject: [PATCH 08/10] hv_exc: disable GP_FORCE_TIMER (virtual-timer fix
+ should deliver naturally); keep GP_TIMER_DEBUG
+
+---
+ src/hv_exc.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/src/hv_exc.c b/src/hv_exc.c
+index 5d73592..84f94fd 100644
+--- a/src/hv_exc.c
++++ b/src/hv_exc.c
+@@ -185,7 +185,7 @@ void hv_add_time(s64 time)
+  * to isolate interrupt DELIVERY (does the parked guest wake?) from GENERATION
+  * (does the guest timer ever fire?). Both are bring-up-only. */
+ #define GP_TIMER_DEBUG 1
+-#define GP_FORCE_TIMER 1
++#define GP_FORCE_TIMER 0
+ 
+ static void hv_update_fiq(void)
+ {
+-- 
+2.50.1 (Apple Git-155)
+

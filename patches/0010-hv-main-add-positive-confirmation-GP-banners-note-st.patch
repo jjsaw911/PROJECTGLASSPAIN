@@ -1,0 +1,48 @@
+From 1761faa0eff78391cdc786c4a567a8e6667bde8d Mon Sep 17 00:00:00 2001
+From: Joseph Sawyer <joseph.sawyer@outlook.com>
+Date: Fri, 10 Jul 2026 19:16:46 -0500
+Subject: [PATCH 10/10] hv/main: add positive-confirmation GP banners + note
+ stale-build fix
+
+Run11: GP probes were compiled into the binary (strings present) but never
+fired at runtime, and build_tag was STALE (79d5551 while HEAD was 1e1c7e8) -
+the incremental build was partially stale, linking old objects. A clean
+rebuild fixes build_tag -> 1e1c7e8. Added two unconditional prints to
+positively confirm the instrumented host is running: 'GLASSPAIN host build
+ALIVE' right after the m1n1 banner (host's own boot, before any guest), and
+'hv_start entry' at the top of hv_start. Ship host-only; chainload it.
+---
+ src/hv.c   | 1 +
+ src/main.c | 4 ++++
+ 2 files changed, 5 insertions(+)
+
+diff --git a/src/hv.c b/src/hv.c
+index 75703bf..1c0f648 100644
+--- a/src/hv.c
++++ b/src/hv.c
+@@ -143,6 +143,7 @@ static void hv_set_gxf_vbar(void)
+ 
+ void hv_start(void *entry, u64 regs[4])
+ {
++    printf("GP: hv_start entry (run12)\n");
+     if (boot_cpu_idx == -1) {
+         printf("Boot CPU has not been found, can't start hypervisor\n");
+         return;
+diff --git a/src/main.c b/src/main.c
+index e5c1ff9..9b097b9 100644
+--- a/src/main.c
++++ b/src/main.c
+@@ -146,6 +146,10 @@ void m1n1_main(void)
+ 
+     printf("Running in EL%lu\n\n", mrs(CurrentEL) >> 2);
+ 
++    /* GLASSPAIN: unconditional early banner so we can POSITIVELY confirm this
++     * instrumented host build is the one running (run12+). */
++    printf("GP: GLASSPAIN host build ALIVE (run12) tag=%s\n\n", m1n1_version);
++
+     firmware_init();
+ 
+     heapblock_init();
+-- 
+2.50.1 (Apple Git-155)
+

@@ -1,0 +1,138 @@
+From 32898f11b24d4f7a8c9062330c4794a357f7ebab Mon Sep 17 00:00:00 2001
+From: Joseph Sawyer <joseph.sawyer@outlook.com>
+Date: Fri, 10 Jul 2026 18:00:14 -0500
+Subject: [PATCH 07/10] hv_exc: instrument timer-delivery path
+ (GP_TIMER_DEBUG/GP_FORCE_TIMER)
+
+Run8: vGIC fully works on HW (7056 accesses, 0 faults, logo drawn), then the
+firmware parks waiting on a timer PPI that never arrives. hv_update_fiq DOES
+have injection code, so this is a delivery/generation question, not missing
+code. Added rate-limited diagnostics printing guest CNTP/CNTV_CTL_EL02 + PCT +
+free_lr on each HV tick, and a periodic unconditional inject of vIRQ 17 to
+isolate delivery (does the parked guest wake?) from generation (does the guest
+timer ever expire?). Bring-up only.
+---
+ proxyclient/m1n1/.DS_Store      | Bin 0 -> 6148 bytes
+ proxyclient/m1n1/hv/__init__.py |  37 ++++++++++++++++++++++++++++++++
+ src/hv_exc.c                    |  28 +++++++++++++++++++++++-
+ 3 files changed, 64 insertions(+), 1 deletion(-)
+ create mode 100644 proxyclient/m1n1/.DS_Store
+
+diff --git a/proxyclient/m1n1/.DS_Store b/proxyclient/m1n1/.DS_Store
+new file mode 100644
+index 0000000000000000000000000000000000000000..ab1a05f24b8538813adf53836e5bf7514b4e3acc
+GIT binary patch
+literal 6148
+zcmeHKPfrs;6rWeBY(Zp!7LjPOu@@6a1Vs{K47FesJwPbIB4FKZhjwL|X?C}*NJx6t
+z#1G&H@H24q;?b)IFMa_Jo;>^JPXky@I2oh!l9}IcX5O3W`)zk-hY$k!MrE21n-F4Q
+z5t!`5>K7))Md`AH?&(1UF^3m$5BZ^25Bx4~(_s`a3jA#fh<7(ZYNYA4qWbaoH;SjG
+zK0%@<dFE`d)ob-zTZI~L6=FATM0q#d5Uo|t1FyqfZ_THzlAWICEOvcHLmA*#D7tJu
+z_F09u^1Q(+k&G><0V`#tO7__P{_M@^NoQtu`e4%8zjb{I`Hk6wgOruYUc0?g+6i_U
+zf2G6&+-sx_XzajiBr+Gj+|;?iN3j=)T)x<LC!17X|G9zlgZ9wy$WVGHlgW%;7`r$=
+zeyL=Scy4*88j4>z&jTLjg9a`7WzGuzOInQSi&&77J^Yj33avan>RR2aqfh#%L(X+S
+zq?Bz`L%*`Ly&ciGc#N-??7^rU@*r5|kste<t#3vs@M27N7uhz)6`LsTQe6y1Ycz}y
+zyJCv#ZWy|(O7nYLf$Py=iRF15^IhR7X2V35Ln>yHYZvNn*=N=4+&86QHn-d%R~4~I
+zRuMb_(jBG|vhQn(t}@PODwWMW(nA)RAa}__Qouh}i@YIk$vbjLK9JAkEBOvd7=<e^
+z0W)w1=HLM=!V@S%4Saa6;uD<*d|A(@0U{*w0XGXF3plG{yW@M()wE8bfR@hcKZUPx
+zF$x$3{x1c@{@`E{nA6x+D7Ox*<P`uhiQUqWi@St~aWv*MwiV(C8mLf26$<)_0V*8(
+z9qpIX*jA{*3FylQ=#@d=P(ZGZ^E=X=Ku)2ljRHo2lM0A$e>7X1|Mz}>|CdgtG71<4
+z{!IlSxlmZhV{ZCv?aES|wGNhNScD0`wn7<#l|GIo5l8VD7HK%<2!fc?*j9)=Xy!ve
+M%3vy^z#moM2V-u<xBvhE
+
+literal 0
+HcmV?d00001
+
+diff --git a/proxyclient/m1n1/hv/__init__.py b/proxyclient/m1n1/hv/__init__.py
+index 0dffcf9..3035025 100644
+--- a/proxyclient/m1n1/hv/__init__.py
++++ b/proxyclient/m1n1/hv/__init__.py
+@@ -2085,6 +2085,43 @@ class HV(Reloadable):
+         self.add_tracer(irange(phys_base, self.u.ba.mem_size_actual - phys_base + self.ram_base), "RAM-HIGH", TraceMode.OFF)
+         self.unmap_carveouts()
+ 
++        # GLASSPAIN run6: the guest (m1n1 + UEFI firmware) assumes contiguous RAM
++        # from ram_base, but the HV leaves a gap [ba.phys_base, phys_base) (the
++        # host m1n1's own memory). The UEFI firmware copies the FDT to
++        # ram_base+33MB, 1MB into that gap -> Unmapped IPA 0x10002100000.
++        # Fill the gap with physical pages stolen from RAM-HIGH. Steal from just
++        # below the lowest TZ carveout AND below the framebuffer: stealing from
++        # the very top of RAM hit TZ pages (-> L2C SError) and clobbered the fb.
++        _gap_base = self.u.ba.phys_base
++        _gap_size = phys_base - self.u.ba.phys_base
++        _limit = self.ram_base + self.u.ba.mem_size_actual
++        _cout = self.p.mcc_get_carveouts()
++        while True:
++            _b = self.p.read64(_cout)
++            if not _b:
++                break
++            if _b < _limit:
++                _limit = _b
++            _cout += 16
++        _limit = min(_limit, self.u.ba.video.base)
++        # Steal from the MIDDLE of usable high RAM, not the top: the guest m1n1
++        # allocates from the bottom (near phys_base) and the UEFI firmware from
++        # the top (down from just below the carveouts). The middle is untouched.
++        # (run6 stole from the top and collided with a firmware memcpy at
++        # 0x103cd688000, ~2.5MB below the carveout.)
++        _steal_pa = align_down((phys_base + _limit - _gap_size) // 2)
++        print(f"GLASSPAIN: filling low-RAM gap [{_gap_base:#x}..{_gap_base+_gap_size:#x}) "
++              f"<- stolen phys [{_steal_pa:#x}..{_steal_pa+_gap_size:#x}) (mid-RAM)")
++        self.del_tracer(irange(_steal_pa, _gap_size), "RAM-HIGH")
++        self.map_hw(_gap_base, _steal_pa, _gap_size)
++
++        # Ensure the framebuffer (boot-args video.base) is stage-2 mapped 1:1 so
++        # the guest can draw its boot logo / firmware output.
++        _fb_base = align_down(self.u.ba.video.base)
++        _fb_size = align_up(self.u.ba.video.stride * self.u.ba.video.height)
++        print(f"GLASSPAIN: mapping framebuffer [{_fb_base:#x}..{_fb_base+_fb_size:#x}) 1:1")
++        self.map_hw(_fb_base, _fb_base, _fb_size)
++
+         print(f"Loading kernel image (0x{len(image):x} bytes)...")
+         self.u.compressed_writemem(guest_base, image, True)
+         self.p.dc_cvau(guest_base, len(image))
+diff --git a/src/hv_exc.c b/src/hv_exc.c
+index 00b5471..5d73592 100644
+--- a/src/hv_exc.c
++++ b/src/hv_exc.c
+@@ -179,11 +179,37 @@ void hv_add_time(s64 time)
+     stolen_time -= (u64)time;
+ }
+ 
++/* GLASSPAIN timer-delivery diagnostics. GP_TIMER_DEBUG: periodically print the
++ * guest timer state so we can see whether the guest ever arms/expires a timer.
++ * GP_FORCE_TIMER: unconditionally inject the phys-timer PPI (17) every so often,
++ * to isolate interrupt DELIVERY (does the parked guest wake?) from GENERATION
++ * (does the guest timer ever fire?). Both are bring-up-only. */
++#define GP_TIMER_DEBUG 1
++#define GP_FORCE_TIMER 1
++
+ static void hv_update_fiq(void)
+-{ 
++{
+     u64 hcr = mrs(HCR_EL2);
+     bool fiq_pending = false;
+ 
++#if GP_TIMER_DEBUG
++    {
++        static u64 gp_n = 0;
++        gp_n++;
++        if ((gp_n & 0x7ff) == 0) {
++            printf("GP[fiq] n=%lu CNTP_EL02=%lx CNTV_EL02=%lx PCT=%lx free_lr=%d\n",
++                   gp_n, mrs(CNTP_CTL_EL02), mrs(CNTV_CTL_EL02), mrs(CNTPCT_EL0),
++                   hv_vgic3_get_free_lr());
++        }
++#if GP_FORCE_TIMER && defined(ENABLE_VGIC_MODULE)
++        if ((gp_n % 4000) == 0 && hv_vgic3_get_free_lr() != -1) {
++            printf("GP[fiq] FORCE inject vIRQ 17 (n=%lu)\n", gp_n);
++            hv_vgic3_inject_irq(17, hv_vgic3_get_priority(17), false, true, false, 0);
++        }
++#endif
++    }
++#endif
++
+     if (mrs(CNTP_CTL_EL02) == (CNTx_CTL_ISTATUS | CNTx_CTL_ENABLE)) {
+         fiq_pending = true;
+         reg_clr(SYS_IMP_APL_VM_TMR_FIQ_ENA_EL2, VM_TMR_FIQ_ENA_ENA_P);
+-- 
+2.50.1 (Apple Git-155)
+
