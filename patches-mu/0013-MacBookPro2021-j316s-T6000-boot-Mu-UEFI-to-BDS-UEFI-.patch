@@ -1,8 +1,8 @@
 From f754feab6d6805a90c3d3368c02a52394cfb8ec7 Mon Sep 17 00:00:00 2001
 From: jjsaw911 <67763726+jjsaw911@users.noreply.github.com>
 Date: Thu, 16 Jul 2026 22:21:35 -0500
-Subject: [PATCH] MacBookPro2021 (j316s/T6000): boot Mu UEFI to BDS + UEFI
- Shell off USB under the m1n1 vGIC HV
+Subject: [PATCH 13/14] MacBookPro2021 (j316s/T6000): boot Mu UEFI to BDS +
+ UEFI Shell off USB under the m1n1 vGIC HV
 
 End-to-end bring-up fixes that take the j316s guest from an early DXE crash all
 the way to a UEFI Shell loaded off a USB stick (SEC -> PEI -> DXE -> ACPI -> BDS

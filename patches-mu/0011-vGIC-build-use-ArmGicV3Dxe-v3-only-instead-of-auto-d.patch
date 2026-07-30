@@ -1,0 +1,95 @@
+From 6e52b259d3fd0433159474eb9f3cf834cf4b656f Mon Sep 17 00:00:00 2001
+From: Joseph Sawyer <joseph.sawyer@outlook.com>
+Date: Thu, 9 Jul 2026 22:41:07 -0500
+Subject: [PATCH 11/14] vGIC build: use ArmGicV3Dxe (v3-only) instead of
+ auto-detecting ArmGicDxe
+
+Run7 on hardware: the firmware ran and exercised the vGIC with 5,102
+distributor accesses (full ICENABLER/IPRIORITYR walk), then crashed in the
+GICv2 fallback (ITARGETSR read, then a write to NULL GICC base + 8). Root
+cause: ArmGicDxe's GicV3Supported() reads ID_AA64PFR0_EL1.GIC, which is 0 on
+Apple cores, and the HV does not set HCR_TID3, so m1n1_windows' PFR0-GIC
+advertising trap (hv_exc.c:475) never fires -> driver picks v2 -> death. The
+v3-only driver skips detection and drives the vGIC as GICv3 directly (SRE,
+ARE, redistributor walk). Switched in DSC, platform FDF, and DXEApriori.
+---
+ Platform/MacBookPro2021Pkg/MacBookPro2021.fdf          | 10 +++++-----
+ Silicon/Apple/AppleSiliconPkg/AppleSiliconPkg.dsc.inc  |  2 +-
+ .../Apple/AppleSiliconPkg/Include/DXEApriori.fdf.inc   |  2 +-
+ 3 files changed, 7 insertions(+), 7 deletions(-)
+
+diff --git a/Platform/MacBookPro2021Pkg/MacBookPro2021.fdf b/Platform/MacBookPro2021Pkg/MacBookPro2021.fdf
+index 3ff048a..b71f693 100644
+--- a/Platform/MacBookPro2021Pkg/MacBookPro2021.fdf
++++ b/Platform/MacBookPro2021Pkg/MacBookPro2021.fdf
+@@ -28,12 +28,12 @@
+ 
+ [FD.J316SMacBookPro2021_EFI]
+ BaseAddress   = 0x10030000000|gArmTokenSpaceGuid.PcdFdBaseAddress  # Desired address of firmware (will always be loaded from RAM)
+-Size          = 0x00001E00000|gArmTokenSpaceGuid.PcdFdSize         # The size in bytes
++Size          = 0x000800000|gArmTokenSpaceGuid.PcdFdSize         # 8MB (real content ~1MB; kept small so m1n1's low-RAM payload placement fits the HV guest window)
+ ErasePolarity = 1
+ 
+ 
+ BlockSize     = 0x4000
+-NumBlocks     = 0x780
++NumBlocks     = 0x200
+ 
+ ################################################################################
+ #
+@@ -60,7 +60,7 @@ DATA = {
+   0x01, 0x00, 0x00, 0x10,                         # code0: adr x1, .
+   0xff, 0x1f, 0x00, 0x14,                         # code1: b 0x8000
+   0x00, 0x00, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00, # text_offset: 512 KB
+-  0x00, 0x00, 0x0e, 0x10, 0x00, 0x00, 0x00, 0x00, # image_size: 30 MB
++  0x00, 0x00, 0x80, 0x00, 0x00, 0x00, 0x00, 0x00, # image_size: 8 MB (was bogus 0x100e0000 = 257MB; m1n1 over-reserved low RAM)
+   0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, # flags
+   0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, # res2
+   0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, # res3
+@@ -70,7 +70,7 @@ DATA = {
+ }
+ 
+ 
+-0x000008000|0x001D80000
++0x000008000|0x0007F8000
+ gArmTokenSpaceGuid.PcdFvBaseAddress|gArmTokenSpaceGuid.PcdFvSize
+ FV = FVMAIN_COMPACT
+ 
+@@ -140,7 +140,7 @@ FvNameGuid         = 84c90f2e-22a5-4c84-a199-a17f7ea7cf6d
+   INF MdeModulePkg/Universal/Console/TerminalDxe/TerminalDxe.inf
+   INF ArmPkg/Drivers/TimerDxe/TimerDxe.inf
+ !if $(AIC_BUILD) == FALSE
+-  INF ArmPkg/Drivers/ArmGicDxe/ArmGicDxe.inf
++  INF ArmPkg/Drivers/ArmGicDxe/ArmGicV3Dxe.inf
+ !else 
+   INF AppleSiliconPkg/Drivers/AppleAicDxe/AppleAicDxe.inf
+ !endif
+diff --git a/Silicon/Apple/AppleSiliconPkg/AppleSiliconPkg.dsc.inc b/Silicon/Apple/AppleSiliconPkg/AppleSiliconPkg.dsc.inc
+index 329f93b..aec9d1f 100644
+--- a/Silicon/Apple/AppleSiliconPkg/AppleSiliconPkg.dsc.inc
++++ b/Silicon/Apple/AppleSiliconPkg/AppleSiliconPkg.dsc.inc
+@@ -602,7 +602,7 @@
+   # the driver); the previous module-scoped override pointed at an INF that
+   # does not exist in this tree and broke the AIC_BUILD=FALSE build entirely.
+   #
+-  ArmPkg/Drivers/ArmGicDxe/ArmGicDxe.inf
++  ArmPkg/Drivers/ArmGicDxe/ArmGicV3Dxe.inf
+ !else
+   AppleSiliconPkg/Drivers/AppleAicDxe/AppleAicDxe.inf
+ !endif
+diff --git a/Silicon/Apple/AppleSiliconPkg/Include/DXEApriori.fdf.inc b/Silicon/Apple/AppleSiliconPkg/Include/DXEApriori.fdf.inc
+index c4c90f8..835bd90 100644
+--- a/Silicon/Apple/AppleSiliconPkg/Include/DXEApriori.fdf.inc
++++ b/Silicon/Apple/AppleSiliconPkg/Include/DXEApriori.fdf.inc
+@@ -3,7 +3,7 @@ APRIORI DXE {
+   INF MdeModulePkg/Universal/PCD/Dxe/Pcd.inf
+   INF ArmPkg/Drivers/CpuDxe/CpuDxe.inf
+ !if $(AIC_BUILD) == FALSE
+-  INF ArmPkg/Drivers/ArmGicDxe/ArmGicDxe.inf
++  INF ArmPkg/Drivers/ArmGicDxe/ArmGicV3Dxe.inf
+ !else 
+   INF AppleSiliconPkg/Drivers/AppleAicDxe/AppleAicDxe.inf
+ !endif
+-- 
+2.50.1 (Apple Git-155)
+

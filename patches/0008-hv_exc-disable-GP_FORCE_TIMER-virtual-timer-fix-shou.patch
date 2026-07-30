@@ -1,7 +1,7 @@
 From 79d5551877e9ef6f7108161d4dd37d3f181a52d3 Mon Sep 17 00:00:00 2001
 From: Joseph Sawyer <joseph.sawyer@outlook.com>
 Date: Fri, 10 Jul 2026 18:32:23 -0500
-Subject: [PATCH 08/10] hv_exc: disable GP_FORCE_TIMER (virtual-timer fix
+Subject: [PATCH 08/11] hv_exc: disable GP_FORCE_TIMER (virtual-timer fix
  should deliver naturally); keep GP_TIMER_DEBUG
 
 ---

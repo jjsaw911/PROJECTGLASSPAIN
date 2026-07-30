@@ -1,7 +1,7 @@
 From 1e1c7e8c295594e608be814fb6946307b4b36229 Mon Sep 17 00:00:00 2001
 From: Joseph Sawyer <joseph.sawyer@outlook.com>
 Date: Fri, 10 Jul 2026 18:54:01 -0500
-Subject: [PATCH 09/10] hv: tick-independent GLASSPAIN probes (GP:hvinit +
+Subject: [PATCH 09/11] hv: tick-independent GLASSPAIN probes (GP:hvinit +
  GP:gicd_ctlr)
 
 CRITICAL realization (run10): the HV/vGIC/timer code runs in the HOST m1n1 at

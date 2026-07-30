@@ -32,20 +32,37 @@ git clone --depth 1 https://github.com/AsahiLinux/docs vendor/asahi-docs
 
 ## 2. Restore our vendor changes
 
-**PRIMARY (most reliable) — git bundles.** `vendor-bundles/` holds a complete
-snapshot of each vendor repo *as actually built* (all our commits, exact state):
-```sh
-git clone vendor-bundles/m1n1_windows.bundle vendor/m1n1_windows
-git clone vendor-bundles/apple_silicon_platforms_mu.bundle vendor/apple_silicon_platforms_mu
-git -C vendor/m1n1_windows submodule update --init   # rust-fatfs
-```
-This sidesteps any patch-numbering drift. Use this unless you specifically want
-to rebase onto newer upstream.
+Two independent copies, either restores fully:
 
-**ALTERNATIVE — re-apply patches onto fresh upstream clones**
-(note: `patches-mu/` includes an ArmExceptionLib SP_ELx fix + BDS work that may
-be organized differently than the bundle; the bundle is authoritative for what
-was actually running at run 13):
+**A) `source-snapshot/` — exact source tarballs (simplest, no git needed).**
+```sh
+git clone https://github.com/AppleWOA/m1n1_windows vendor/m1n1_windows
+tar xzf source-snapshot/m1n1_windows-src.tgz -C vendor/m1n1_windows      # overwrites src/, proxyclient/, etc.
+git clone https://github.com/AppleWOA/apple_silicon_platforms_mu vendor/apple_silicon_platforms_mu
+cd vendor/apple_silicon_platforms_mu && git submodule update --init --recursive && cd ../..
+tar xzf source-snapshot/mu-apple-src.tgz -C vendor/apple_silicon_platforms_mu  # Silicon/Apple, Platform, Docs
+```
+These tarballs are the EXACT source built through run 13/14 (our vGIC fixes,
+timer instrumentation, SPI-HID driver, DART/DTLib work — committed AND the
+run14+ wip).
+
+**B) `patches/` + `patches-mu/` — full patch history onto fresh upstream:**
+```sh
+cd vendor/m1n1_windows && git checkout b791225 -b glasspain && git am ../../patches/*.patch && cd ../..
+cd vendor/apple_silicon_platforms_mu && git checkout f5a1b5d -b glasspain && git am ../../patches-mu/*.patch && cd ../..
+```
+patches/ = 11 (vGIC 0001-0006 + timer instrumentation 0007-0010 + run14 wip).
+patches-mu/ = 14 (j316s port + all bring-up + run14 wip).
+
+**Submodule fixes (needed for BOTH A and B):**
+```sh
+# the one EDK2-base change (a NonDiscoverablePci fix):
+cd vendor/apple_silicon_platforms_mu/MU_BASECORE && git apply ../../../../patches-submodule/MU_BASECORE.diff && cd -
+# exact submodule commit pins are in patches-submodule/apple_silicon-submodule-status.txt
+```
+
+*(Original patch-apply-onto-upstream steps below still work; `patches-mu/`
+includes the ArmExceptionLib SP_ELx fix.)*
 ```sh
 # m1n1_windows: our vGIC fixes (0001-0006) + timer instrumentation (0007-0010)
 cd vendor/m1n1_windows && git checkout b791225 -b glasspain && git am ../../patches/*.patch && cd ../..

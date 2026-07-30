@@ -1,0 +1,493 @@
+From 6875ddd1384e7c0c9ec37fd408539e6da724b485 Mon Sep 17 00:00:00 2001
+From: Joseph Sawyer <joseph.sawyer@outlook.com>
+Date: Wed, 8 Jul 2026 22:18:51 -0500
+Subject: [PATCH 09/14] BRINGUP: FbConsoleSerialPortLib - render early debug
+ output on the panel
+
+Bring-up aid for headless Apple Silicon debugging: a drop-in SerialPortLib
+that draws every serial/DEBUG byte onto the physical framebuffer with an 8x8
+font, from SEC onward (before any GOP driver). Reads the framebuffer from the
+Apple boot_args at the fixed PcdBootArgsPointer that m1n1 populates - same
+source SimpleFbDxe uses - so no PCD DB or FDT parsing needed at SEC. Still
+writes the real UART too.
+
+AppleSiliconPkg.dsc.inc SerialPortLib repointed at it; MacBookPro2021 back to
+AIC_BUILD=TRUE (direct-bootable) to debug the SEC/PEI reset with this console.
+Revert the SerialPortLib line + AIC_BUILD for production.
+---
+ Platform/MacBookPro2021Pkg/MacBookPro2021.dsc |   2 +-
+ .../AppleSiliconPkg/AppleSiliconPkg.dsc.inc   |   4 +-
+ .../FbConsoleSerialPortLib.c                  | 271 ++++++++++++++++++
+ .../FbConsoleSerialPortLib.inf                |  32 +++
+ .../Library/FbConsoleSerialPortLib/Font8x8.h  | 107 +++++++
+ 5 files changed, 413 insertions(+), 3 deletions(-)
+ create mode 100644 Silicon/Apple/AppleSiliconPkg/Library/FbConsoleSerialPortLib/FbConsoleSerialPortLib.c
+ create mode 100644 Silicon/Apple/AppleSiliconPkg/Library/FbConsoleSerialPortLib/FbConsoleSerialPortLib.inf
+ create mode 100644 Silicon/Apple/AppleSiliconPkg/Library/FbConsoleSerialPortLib/Font8x8.h
+
+diff --git a/Platform/MacBookPro2021Pkg/MacBookPro2021.dsc b/Platform/MacBookPro2021Pkg/MacBookPro2021.dsc
+index 959eb05..fd08025 100644
+--- a/Platform/MacBookPro2021Pkg/MacBookPro2021.dsc
++++ b/Platform/MacBookPro2021Pkg/MacBookPro2021.dsc
+@@ -32,7 +32,7 @@
+   SKUID_IDENTIFIER               = DEFAULT
+   FLASH_DEFINITION               = MacBookPro2021Pkg/MacBookPro2021.fdf
+   SECURE_BOOT_ENABLE             = FALSE #disable secure boot for now
+-  AIC_BUILD                      = FALSE # vGIC build: GIC presented by m1n1_windows' hypervisor (required for Windows)
++  AIC_BUILD                      = TRUE # direct-bootable AIC build (for on-screen FbConsole bring-up); vGIC=FALSE is the Windows path
+   NETWORK_TLS_ENABLE             = TRUE
+ 
+ 
+diff --git a/Silicon/Apple/AppleSiliconPkg/AppleSiliconPkg.dsc.inc b/Silicon/Apple/AppleSiliconPkg/AppleSiliconPkg.dsc.inc
+index b0e50a4..b73f616 100644
+--- a/Silicon/Apple/AppleSiliconPkg/AppleSiliconPkg.dsc.inc
++++ b/Silicon/Apple/AppleSiliconPkg/AppleSiliconPkg.dsc.inc
+@@ -239,7 +239,7 @@
+   #
+   # UART driver.
+   #
+-  SerialPortLib|AppleSiliconPkg/Library/AppleUartSerialPortLib/AppleUartSerialPortLib.inf
++  SerialPortLib|AppleSiliconPkg/Library/FbConsoleSerialPortLib/FbConsoleSerialPortLib.inf
+ 
+   #
+   # Could we possibly use this code for potentially interacting with OpenOCD when
+@@ -550,7 +550,7 @@
+   #SEC phase
+   AppleSiliconPkg/PrePi/PrePi.inf {
+     <LibraryClasses>
+-    SerialPortLib|AppleSiliconPkg/Library/AppleUartSerialPortLib/AppleUartSerialPortLib.inf
++    SerialPortLib|AppleSiliconPkg/Library/FbConsoleSerialPortLib/FbConsoleSerialPortLib.inf
+   }
+ 
+   #
+diff --git a/Silicon/Apple/AppleSiliconPkg/Library/FbConsoleSerialPortLib/FbConsoleSerialPortLib.c b/Silicon/Apple/AppleSiliconPkg/Library/FbConsoleSerialPortLib/FbConsoleSerialPortLib.c
+new file mode 100644
+index 0000000..ed29637
+--- /dev/null
++++ b/Silicon/Apple/AppleSiliconPkg/Library/FbConsoleSerialPortLib/FbConsoleSerialPortLib.c
+@@ -0,0 +1,271 @@
++/** @file
++  Framebuffer console SerialPortLib for Apple Silicon bring-up.
++
++  Renders every byte that would go to the serial port ALSO onto the physical
++  framebuffer, using a built-in 8x8 font. This turns the laptop panel into a
++  debug console from the earliest firmware phase (SEC/PEI) — before any GOP
++  driver exists — so early crashes are visible without a serial cable.
++
++  The framebuffer parameters come from the Apple boot_args block, whose address
++  is the fixed-at-build PcdBootArgsPointer that m1n1 populates before handoff
++  (the same source SimpleFbDxe uses). No PCD database or FDT parsing is needed,
++  so this works at SEC.
++
++  A 2px scale is used (each glyph pixel becomes 2x2) for readability on HiDPI
++  Apple panels. Text is green on black.
++
++  This is a DEBUG bring-up aid, not for production. It still writes the UART too.
++
++  SPDX-License-Identifier: BSD-2-Clause-Patent
++**/
++
++#include <Base.h>
++#include <Library/ArmLib.h>
++#include <Library/SerialPortLib.h>
++#include <Library/IoLib.h>
++#include <Library/PcdLib.h>
++#include <Library/AppleDTLib.h>
++
++#include "Font8x8.h"
++
++//
++// UART registers (mirrors AppleUartSerialPortLib so we keep real serial too).
++//
++#define UART_BASE                   FixedPcdGet64 (PcdAppleUartBase)
++#define UART_TX_BYTE                0x10
++#define UART_TRANSFER_STATUS        0x14
++#define UART_TRANSFER_STATUS_TXBE   (1u << 1)
++
++//
++// Console geometry / colors.
++//
++#define GLYPH_SCALE   2
++#define CELL_W        (8 * GLYPH_SCALE)
++#define CELL_H        (8 * GLYPH_SCALE)
++#define MARGIN        8
++#define COLOR_FG      0x0000FF00u   // green  (BGRA / a8r8g8b8, both show green)
++#define COLOR_BG      0x00000000u   // black
++
++//
++// Cached framebuffer state. Static zero-init is fine: BASE lib, no constructor
++// guaranteed, so we lazily (re)resolve on first use.
++//
++STATIC UINT32 *mFb      = NULL;
++STATIC UINT32  mStride  = 0;   // pixels per scanline
++STATIC UINT32  mWidth   = 0;
++STATIC UINT32  mHeight  = 0;
++STATIC UINT32  mCurX    = 0;   // cursor, in pixels
++STATIC UINT32  mCurY    = 0;
++STATIC BOOLEAN mReady   = FALSE;
++
++STATIC
++VOID
++FbResolve (
++  VOID
++  )
++{
++  struct boot_args *Ba;
++
++  if (mReady) {
++    return;
++  }
++
++  Ba = (struct boot_args *)(UINTN)FixedPcdGet64 (PcdBootArgsPointer);
++  if (Ba == NULL || Ba->video.base == 0 || Ba->video.width == 0 ||
++      Ba->video.height == 0) {
++    return; // boot_args not populated yet; try again next call
++  }
++
++  mFb     = (UINT32 *)(UINTN)Ba->video.base;
++  // boot_args stride is in BYTES; convert to pixels (32bpp).
++  mStride = (UINT32)(Ba->video.stride ? (Ba->video.stride / 4) : Ba->video.width);
++  mWidth  = (UINT32)Ba->video.width;
++  mHeight = (UINT32)Ba->video.height;
++  mCurX   = MARGIN;
++  mCurY   = MARGIN;
++  mReady  = TRUE;
++}
++
++STATIC
++VOID
++FbPutPixel (
++  UINT32  X,
++  UINT32  Y,
++  UINT32  Color
++  )
++{
++  if (X < mWidth && Y < mHeight) {
++    mFb[Y * mStride + X] = Color;
++  }
++}
++
++STATIC
++VOID
++FbScroll (
++  VOID
++  )
++{
++  UINT32 Y;
++  UINT32 X;
++
++  // Shift everything up by one cell row.
++  for (Y = MARGIN; Y + CELL_H < mHeight; Y++) {
++    for (X = 0; X < mWidth; X++) {
++      mFb[Y * mStride + X] = mFb[(Y + CELL_H) * mStride + X];
++    }
++  }
++  // Clear the freed bottom band.
++  for (Y = (mHeight > CELL_H ? mHeight - CELL_H : 0); Y < mHeight; Y++) {
++    for (X = 0; X < mWidth; X++) {
++      mFb[Y * mStride + X] = COLOR_BG;
++    }
++  }
++  mCurY -= CELL_H;
++}
++
++STATIC
++VOID
++FbDrawGlyph (
++  UINT8  Ch
++  )
++{
++  CONST UINT8 *Glyph;
++  UINT32       Row;
++  UINT32       Col;
++  UINT32       Sx;
++  UINT32       Sy;
++
++  if (Ch < 0x20 || Ch > 0x7F) {
++    Ch = '?';
++  }
++  Glyph = gFont8x8[Ch - 0x20];
++
++  for (Row = 0; Row < 8; Row++) {
++    for (Col = 0; Col < 8; Col++) {
++      UINT32 Color = (Glyph[Row] & (1u << Col)) ? COLOR_FG : COLOR_BG;
++      for (Sy = 0; Sy < GLYPH_SCALE; Sy++) {
++        for (Sx = 0; Sx < GLYPH_SCALE; Sx++) {
++          FbPutPixel (mCurX + Col * GLYPH_SCALE + Sx,
++                      mCurY + Row * GLYPH_SCALE + Sy, Color);
++        }
++      }
++    }
++  }
++}
++
++STATIC
++VOID
++FbPutChar (
++  UINT8  Ch
++  )
++{
++  FbResolve ();
++  if (!mReady) {
++    return;
++  }
++
++  if (Ch == '\n') {
++    mCurX = MARGIN;
++    mCurY += CELL_H;
++  } else if (Ch == '\r') {
++    mCurX = MARGIN;
++  } else {
++    FbDrawGlyph (Ch);
++    mCurX += CELL_W;
++    if (mCurX + CELL_W >= mWidth) {
++      mCurX = MARGIN;
++      mCurY += CELL_H;
++    }
++  }
++  if (mCurY + CELL_H >= mHeight) {
++    FbScroll ();
++  }
++}
++
++//
++// ---- SerialPortLib interface ----
++//
++
++RETURN_STATUS
++EFIAPI
++SerialPortInitialize (
++  VOID
++  )
++{
++  FbResolve ();
++  return RETURN_SUCCESS;
++}
++
++UINTN
++EFIAPI
++SerialPortWrite (
++  IN UINT8  *Buffer,
++  IN UINTN   NumberOfBytes
++  )
++{
++  UINTN Index;
++
++  ArmDisableInterrupts ();
++  for (Index = 0; Index < NumberOfBytes; Index++) {
++    // Real UART (best-effort, polled) — harmless if nothing listens.
++    while (!(MmioRead32 (UART_BASE + UART_TRANSFER_STATUS) & UART_TRANSFER_STATUS_TXBE)) {
++    }
++    MmioWrite32 (UART_BASE + UART_TX_BYTE, Buffer[Index]);
++    // On-screen console.
++    FbPutChar (Buffer[Index]);
++  }
++  ArmEnableInterrupts ();
++  return NumberOfBytes;
++}
++
++UINTN
++EFIAPI
++SerialPortRead (
++  OUT UINT8  *Buffer,
++  IN  UINTN   NumberOfBytes
++  )
++{
++  return 0;
++}
++
++BOOLEAN
++EFIAPI
++SerialPortPoll (
++  VOID
++  )
++{
++  return FALSE;
++}
++
++RETURN_STATUS
++EFIAPI
++SerialPortSetControl (
++  IN UINT32  Control
++  )
++{
++  return RETURN_UNSUPPORTED;
++}
++
++RETURN_STATUS
++EFIAPI
++SerialPortGetControl (
++  OUT UINT32  *Control
++  )
++{
++  *Control = 0;
++  return RETURN_UNSUPPORTED;
++}
++
++RETURN_STATUS
++EFIAPI
++SerialPortSetAttributes (
++  IN OUT UINT64              *BaudRate,
++  IN OUT UINT32              *ReceiveFifoDepth,
++  IN OUT UINT32              *Timeout,
++  IN OUT EFI_PARITY_TYPE     *Parity,
++  IN OUT UINT8               *DataBits,
++  IN OUT EFI_STOP_BITS_TYPE  *StopBits
++  )
++{
++  return RETURN_UNSUPPORTED;
++}
+diff --git a/Silicon/Apple/AppleSiliconPkg/Library/FbConsoleSerialPortLib/FbConsoleSerialPortLib.inf b/Silicon/Apple/AppleSiliconPkg/Library/FbConsoleSerialPortLib/FbConsoleSerialPortLib.inf
+new file mode 100644
+index 0000000..403b9c7
+--- /dev/null
++++ b/Silicon/Apple/AppleSiliconPkg/Library/FbConsoleSerialPortLib/FbConsoleSerialPortLib.inf
+@@ -0,0 +1,32 @@
++## @file
++#  Framebuffer console SerialPortLib for Apple Silicon bring-up: renders serial
++#  debug output onto the physical framebuffer (8x8 font) from SEC onward, so
++#  early crashes are visible with no serial cable. Also writes the real UART.
++#
++#  SPDX-License-Identifier: BSD-2-Clause-Patent
++##
++[Defines]
++  INF_VERSION    = 0x00010005
++  FILE_GUID      = 6b8f2c14-0d3a-4f77-9c21-3a5e7d9b0c42
++  BASE_NAME      = FbConsoleSerialPortLib
++  MODULE_TYPE    = BASE
++  VERSION_STRING = 1.0
++  LIBRARY_CLASS  = SerialPortLib
++
++[Sources.common]
++  FbConsoleSerialPortLib.c
++  Font8x8.h
++
++[Packages]
++  MdePkg/MdePkg.dec
++  ArmPkg/ArmPkg.dec
++  AppleSiliconPkg/AppleSiliconPkg.dec
++
++[LibraryClasses]
++  ArmLib
++  PcdLib
++  IoLib
++
++[FixedPcd]
++  gAppleSiliconPkgTokenSpaceGuid.PcdAppleUartBase
++  gAppleSiliconPkgTokenSpaceGuid.PcdBootArgsPointer
+diff --git a/Silicon/Apple/AppleSiliconPkg/Library/FbConsoleSerialPortLib/Font8x8.h b/Silicon/Apple/AppleSiliconPkg/Library/FbConsoleSerialPortLib/Font8x8.h
+new file mode 100644
+index 0000000..01f9672
+--- /dev/null
++++ b/Silicon/Apple/AppleSiliconPkg/Library/FbConsoleSerialPortLib/Font8x8.h
+@@ -0,0 +1,107 @@
++/** @file
++  Public-domain 8x8 bitmap font (basic ASCII 0x20-0x7F), row-major, LSB = left.
++  Derived from the widely-used dhepper/font8x8 (public domain).
++**/
++#ifndef FONT8X8_H_
++#define FONT8X8_H_
++
++STATIC CONST UINT8 gFont8x8[96][8] = {
++  {0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00}, // 0x20 space
++  {0x18,0x3C,0x3C,0x18,0x18,0x00,0x18,0x00}, // !
++  {0x36,0x36,0x00,0x00,0x00,0x00,0x00,0x00}, // "
++  {0x36,0x36,0x7F,0x36,0x7F,0x36,0x36,0x00}, // #
++  {0x0C,0x3E,0x03,0x1E,0x30,0x1F,0x0C,0x00}, // $
++  {0x00,0x63,0x33,0x18,0x0C,0x66,0x63,0x00}, // %
++  {0x1C,0x36,0x1C,0x6E,0x3B,0x33,0x6E,0x00}, // &
++  {0x06,0x06,0x03,0x00,0x00,0x00,0x00,0x00}, // '
++  {0x18,0x0C,0x06,0x06,0x06,0x0C,0x18,0x00}, // (
++  {0x06,0x0C,0x18,0x18,0x18,0x0C,0x06,0x00}, // )
++  {0x00,0x66,0x3C,0xFF,0x3C,0x66,0x00,0x00}, // *
++  {0x00,0x0C,0x0C,0x3F,0x0C,0x0C,0x00,0x00}, // +
++  {0x00,0x00,0x00,0x00,0x00,0x0C,0x0C,0x06}, // ,
++  {0x00,0x00,0x00,0x3F,0x00,0x00,0x00,0x00}, // -
++  {0x00,0x00,0x00,0x00,0x00,0x0C,0x0C,0x00}, // .
++  {0x60,0x30,0x18,0x0C,0x06,0x03,0x01,0x00}, // /
++  {0x3E,0x63,0x73,0x7B,0x6F,0x67,0x3E,0x00}, // 0
++  {0x0C,0x0E,0x0C,0x0C,0x0C,0x0C,0x3F,0x00}, // 1
++  {0x1E,0x33,0x30,0x1C,0x06,0x33,0x3F,0x00}, // 2
++  {0x1E,0x33,0x30,0x1C,0x30,0x33,0x1E,0x00}, // 3
++  {0x38,0x3C,0x36,0x33,0x7F,0x30,0x78,0x00}, // 4
++  {0x3F,0x03,0x1F,0x30,0x30,0x33,0x1E,0x00}, // 5
++  {0x1C,0x06,0x03,0x1F,0x33,0x33,0x1E,0x00}, // 6
++  {0x3F,0x33,0x30,0x18,0x0C,0x0C,0x0C,0x00}, // 7
++  {0x1E,0x33,0x33,0x1E,0x33,0x33,0x1E,0x00}, // 8
++  {0x1E,0x33,0x33,0x3E,0x30,0x18,0x0E,0x00}, // 9
++  {0x00,0x0C,0x0C,0x00,0x00,0x0C,0x0C,0x00}, // :
++  {0x00,0x0C,0x0C,0x00,0x00,0x0C,0x0C,0x06}, // ;
++  {0x18,0x0C,0x06,0x03,0x06,0x0C,0x18,0x00}, // <
++  {0x00,0x00,0x3F,0x00,0x00,0x3F,0x00,0x00}, // =
++  {0x06,0x0C,0x18,0x30,0x18,0x0C,0x06,0x00}, // >
++  {0x1E,0x33,0x30,0x18,0x0C,0x00,0x0C,0x00}, // ?
++  {0x3E,0x63,0x7B,0x7B,0x7B,0x03,0x1E,0x00}, // @
++  {0x0C,0x1E,0x33,0x33,0x3F,0x33,0x33,0x00}, // A
++  {0x3F,0x66,0x66,0x3E,0x66,0x66,0x3F,0x00}, // B
++  {0x3C,0x66,0x03,0x03,0x03,0x66,0x3C,0x00}, // C
++  {0x1F,0x36,0x66,0x66,0x66,0x36,0x1F,0x00}, // D
++  {0x7F,0x46,0x16,0x1E,0x16,0x46,0x7F,0x00}, // E
++  {0x7F,0x46,0x16,0x1E,0x16,0x06,0x0F,0x00}, // F
++  {0x3C,0x66,0x03,0x03,0x73,0x66,0x7C,0x00}, // G
++  {0x33,0x33,0x33,0x3F,0x33,0x33,0x33,0x00}, // H
++  {0x1E,0x0C,0x0C,0x0C,0x0C,0x0C,0x1E,0x00}, // I
++  {0x78,0x30,0x30,0x30,0x33,0x33,0x1E,0x00}, // J
++  {0x67,0x66,0x36,0x1E,0x36,0x66,0x67,0x00}, // K
++  {0x0F,0x06,0x06,0x06,0x46,0x66,0x7F,0x00}, // L
++  {0x63,0x77,0x7F,0x7F,0x6B,0x63,0x63,0x00}, // M
++  {0x63,0x67,0x6F,0x7B,0x73,0x63,0x63,0x00}, // N
++  {0x1C,0x36,0x63,0x63,0x63,0x36,0x1C,0x00}, // O
++  {0x3F,0x66,0x66,0x3E,0x06,0x06,0x0F,0x00}, // P
++  {0x1E,0x33,0x33,0x33,0x3B,0x1E,0x38,0x00}, // Q
++  {0x3F,0x66,0x66,0x3E,0x36,0x66,0x67,0x00}, // R
++  {0x1E,0x33,0x07,0x0E,0x38,0x33,0x1E,0x00}, // S
++  {0x3F,0x2D,0x0C,0x0C,0x0C,0x0C,0x1E,0x00}, // T
++  {0x33,0x33,0x33,0x33,0x33,0x33,0x3F,0x00}, // U
++  {0x33,0x33,0x33,0x33,0x33,0x1E,0x0C,0x00}, // V
++  {0x63,0x63,0x63,0x6B,0x7F,0x77,0x63,0x00}, // W
++  {0x63,0x63,0x36,0x1C,0x1C,0x36,0x63,0x00}, // X
++  {0x33,0x33,0x33,0x1E,0x0C,0x0C,0x1E,0x00}, // Y
++  {0x7F,0x63,0x31,0x18,0x4C,0x66,0x7F,0x00}, // Z
++  {0x1E,0x06,0x06,0x06,0x06,0x06,0x1E,0x00}, // [
++  {0x03,0x06,0x0C,0x18,0x30,0x60,0x40,0x00}, // backslash
++  {0x1E,0x18,0x18,0x18,0x18,0x18,0x1E,0x00}, // ]
++  {0x08,0x1C,0x36,0x63,0x00,0x00,0x00,0x00}, // ^
++  {0x00,0x00,0x00,0x00,0x00,0x00,0x00,0xFF}, // _
++  {0x0C,0x0C,0x18,0x00,0x00,0x00,0x00,0x00}, // `
++  {0x00,0x00,0x1E,0x30,0x3E,0x33,0x6E,0x00}, // a
++  {0x07,0x06,0x06,0x3E,0x66,0x66,0x3B,0x00}, // b
++  {0x00,0x00,0x1E,0x33,0x03,0x33,0x1E,0x00}, // c
++  {0x38,0x30,0x30,0x3E,0x33,0x33,0x6E,0x00}, // d
++  {0x00,0x00,0x1E,0x33,0x3F,0x03,0x1E,0x00}, // e
++  {0x1C,0x36,0x06,0x0F,0x06,0x06,0x0F,0x00}, // f
++  {0x00,0x00,0x6E,0x33,0x33,0x3E,0x30,0x1F}, // g
++  {0x07,0x06,0x36,0x6E,0x66,0x66,0x67,0x00}, // h
++  {0x0C,0x00,0x0E,0x0C,0x0C,0x0C,0x1E,0x00}, // i
++  {0x30,0x00,0x30,0x30,0x30,0x33,0x33,0x1E}, // j
++  {0x07,0x06,0x66,0x36,0x1E,0x36,0x67,0x00}, // k
++  {0x0E,0x0C,0x0C,0x0C,0x0C,0x0C,0x1E,0x00}, // l
++  {0x00,0x00,0x33,0x7F,0x7F,0x6B,0x63,0x00}, // m
++  {0x00,0x00,0x1F,0x33,0x33,0x33,0x33,0x00}, // n
++  {0x00,0x00,0x1E,0x33,0x33,0x33,0x1E,0x00}, // o
++  {0x00,0x00,0x3B,0x66,0x66,0x3E,0x06,0x0F}, // p
++  {0x00,0x00,0x6E,0x33,0x33,0x3E,0x30,0x78}, // q
++  {0x00,0x00,0x3B,0x6E,0x66,0x06,0x0F,0x00}, // r
++  {0x00,0x00,0x3E,0x03,0x1E,0x30,0x1F,0x00}, // s
++  {0x08,0x0C,0x3E,0x0C,0x0C,0x2C,0x18,0x00}, // t
++  {0x00,0x00,0x33,0x33,0x33,0x33,0x6E,0x00}, // u
++  {0x00,0x00,0x33,0x33,0x33,0x1E,0x0C,0x00}, // v
++  {0x00,0x00,0x63,0x6B,0x7F,0x7F,0x36,0x00}, // w
++  {0x00,0x00,0x63,0x36,0x1C,0x36,0x63,0x00}, // x
++  {0x00,0x00,0x33,0x33,0x33,0x3E,0x30,0x1F}, // y
++  {0x00,0x00,0x3F,0x19,0x0C,0x26,0x3F,0x00}, // z
++  {0x38,0x0C,0x0C,0x07,0x0C,0x0C,0x38,0x00}, // {
++  {0x18,0x18,0x18,0x00,0x18,0x18,0x18,0x00}, // |
++  {0x07,0x0C,0x0C,0x38,0x0C,0x0C,0x07,0x00}, // }
++  {0x6E,0x3B,0x00,0x00,0x00,0x00,0x00,0x00}, // ~
++  {0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00}, // 0x7F
++};
++
++#endif // FONT8X8_H_
+-- 
+2.50.1 (Apple Git-155)
+

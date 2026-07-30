@@ -1,7 +1,7 @@
 From 1b1b1006843bbbe39471d56e190b7bef18386856 Mon Sep 17 00:00:00 2001
 From: Joseph Sawyer <joseph.sawyer@outlook.com>
 Date: Wed, 8 Jul 2026 21:47:49 -0500
-Subject: [PATCH 7/8] AppleSiliconPkg: fix AIC_BUILD=FALSE build (stale
+Subject: [PATCH 07/14] AppleSiliconPkg: fix AIC_BUILD=FALSE build (stale
  ArmGicArchLib override)
 
 The GIC component entry carried a module-scoped LibraryClasses override

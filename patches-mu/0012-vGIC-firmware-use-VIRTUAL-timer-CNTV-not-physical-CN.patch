@@ -1,0 +1,40 @@
+From e44b27cdcf0ca564fb9b1c69e5ed9c38cb045f30 Mon Sep 17 00:00:00 2001
+From: Joseph Sawyer <joseph.sawyer@outlook.com>
+Date: Fri, 10 Jul 2026 18:32:23 -0500
+Subject: [PATCH 12/14] vGIC firmware: use VIRTUAL timer (CNTV) not physical
+ (CNTP)
+
+Run8 got the firmware fully through vGIC init (7056 accesses, 0 faults, logo)
+then it parked. Run9 root-caused: on non-ECV T6000, m1n1 sets CNTHCTL_EL1PTEN,
+so the guest shares the untrapped PHYSICAL timer with the HV's own tick; the
+firmware (AppleArmGenericTimerPhyCounterLib) clobbered the HV tick, killing all
+FIQ/injection housekeeping after GIC init. m1n1 virtualizes the VIRTUAL timer
+for guests (CNTVOFF/stolen-time; hv_update_fiq injects the CNTV PPI 18), so
+switch ArmGenericTimerCounterLib to AppleArmGenericTimerVirtCounterLib.
+---
+ Silicon/Apple/AppleSiliconPkg/AppleSiliconPkg.dsc.inc | 9 ++++++++-
+ 1 file changed, 8 insertions(+), 1 deletion(-)
+
+diff --git a/Silicon/Apple/AppleSiliconPkg/AppleSiliconPkg.dsc.inc b/Silicon/Apple/AppleSiliconPkg/AppleSiliconPkg.dsc.inc
+index aec9d1f..e21b281 100644
+--- a/Silicon/Apple/AppleSiliconPkg/AppleSiliconPkg.dsc.inc
++++ b/Silicon/Apple/AppleSiliconPkg/AppleSiliconPkg.dsc.inc
+@@ -224,7 +224,14 @@
+   #ArmSmcLib|MdePkg/Library/ArmSmcLib/ArmSmcLib.inf
+   #ArmHvcLib|MdePkg/Library/ArmHvcLib/ArmHvcLib.inf
+ 
+-  ArmGenericTimerCounterLib|AppleSiliconPkg/Library/AppleArmGenericTimerPhyCounterLib/AppleArmGenericTimerPhyCounterLib.inf
++  # GLASSPAIN: use the VIRTUAL timer (CNTV), not the physical (CNTP). Under the
++  # m1n1 hypervisor on non-ECV chips (T6000), CNTHCTL_EL1PTEN gives the guest
++  # untrapped access to the physical timer -- the same one the HV rides for its
++  # periodic tick. A physical-timer firmware clobbers the HV tick and everything
++  # stalls after GIC init (run9). m1n1 virtualizes the virtual timer for guests
++  # (CNTVOFF/stolen-time; hv_update_fiq injects the CNTV PPI, INTID 18), so the
++  # firmware must use CNTV. The phys lib is correct only for the AIC/bare path.
++  ArmGenericTimerCounterLib|AppleSiliconPkg/Library/AppleArmGenericTimerVirtCounterLib/AppleArmGenericTimerVirtCounterLib.inf
+ 
+   # Virtual RTC Driver
+   RealTimeClockLib|EmbeddedPkg/Library/VirtualRealTimeClockLib/VirtualRealTimeClockLib.inf
+-- 
+2.50.1 (Apple Git-155)
+

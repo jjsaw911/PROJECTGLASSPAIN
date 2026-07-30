@@ -1,7 +1,7 @@
 From 1761faa0eff78391cdc786c4a567a8e6667bde8d Mon Sep 17 00:00:00 2001
 From: Joseph Sawyer <joseph.sawyer@outlook.com>
 Date: Fri, 10 Jul 2026 19:16:46 -0500
-Subject: [PATCH 10/10] hv/main: add positive-confirmation GP banners + note
+Subject: [PATCH 10/11] hv/main: add positive-confirmation GP banners + note
  stale-build fix
 
 Run11: GP probes were compiled into the binary (strings present) but never

@@ -1,0 +1,216 @@
+From 57b292861f26fe71e266e1fd48cb5efa1549f3f3 Mon Sep 17 00:00:00 2001
+From: Joseph Sawyer <joseph.sawyer@outlook.com>
+Date: Thu, 9 Jul 2026 19:06:54 -0500
+Subject: [PATCH 10/14] BRINGUP: pick console by build - FbConsole (direct/AIC)
+ vs UART (tether/vGIC)
+
+Under the tethered HV guest, the guest UART is forwarded to the host over USB
+(reliable), whereas the guest touching the framebuffer risks a fault. So make
+SerialPortLib conditional: AIC_BUILD=TRUE (direct boot, no host console) uses
+FbConsole for on-screen output; AIC_BUILD=FALSE (tether) uses the plain UART
+lib. Applied to both the common mapping and the SEC/PrePi override.
+---
+ Platform/MacBookPro2021Pkg/MacBookPro2021.dsc |  2 +-
+ .../AppleSiliconPkg/AppleSiliconPkg.dsc.inc   | 13 +++
+ .../MemoryInitPeiLib/MemoryInitPeiLib.c       | 89 ++++++++++++++++++-
+ .../MemoryInitPeiLib/MemoryInitPeiLib.inf     |  1 +
+ .../T600XFamilyPkg/T600XFamilyPkg.dsc.inc     |  6 +-
+ 5 files changed, 107 insertions(+), 4 deletions(-)
+
+diff --git a/Platform/MacBookPro2021Pkg/MacBookPro2021.dsc b/Platform/MacBookPro2021Pkg/MacBookPro2021.dsc
+index fd08025..cdfffb7 100644
+--- a/Platform/MacBookPro2021Pkg/MacBookPro2021.dsc
++++ b/Platform/MacBookPro2021Pkg/MacBookPro2021.dsc
+@@ -32,7 +32,7 @@
+   SKUID_IDENTIFIER               = DEFAULT
+   FLASH_DEFINITION               = MacBookPro2021Pkg/MacBookPro2021.fdf
+   SECURE_BOOT_ENABLE             = FALSE #disable secure boot for now
+-  AIC_BUILD                      = TRUE # direct-bootable AIC build (for on-screen FbConsole bring-up); vGIC=FALSE is the Windows path
++  AIC_BUILD                      = FALSE # vGIC build for the tethered HV-guest path (keeps FbConsole SerialPortLib)
+   NETWORK_TLS_ENABLE             = TRUE
+ 
+ 
+diff --git a/Silicon/Apple/AppleSiliconPkg/AppleSiliconPkg.dsc.inc b/Silicon/Apple/AppleSiliconPkg/AppleSiliconPkg.dsc.inc
+index b73f616..329f93b 100644
+--- a/Silicon/Apple/AppleSiliconPkg/AppleSiliconPkg.dsc.inc
++++ b/Silicon/Apple/AppleSiliconPkg/AppleSiliconPkg.dsc.inc
+@@ -239,7 +239,16 @@
+   #
+   # UART driver.
+   #
++  # Direct-boot (AIC) has no host console, so render debug output on the panel
++  # via FbConsole. The tethered vGIC path forwards the guest UART to the host
++  # over USB, which is more reliable than the guest touching the framebuffer,
++  # so it uses the plain UART lib.
++  #
++!if $(AIC_BUILD) == TRUE
+   SerialPortLib|AppleSiliconPkg/Library/FbConsoleSerialPortLib/FbConsoleSerialPortLib.inf
++!else
++  SerialPortLib|AppleSiliconPkg/Library/AppleUartSerialPortLib/AppleUartSerialPortLib.inf
++!endif
+ 
+   #
+   # Could we possibly use this code for potentially interacting with OpenOCD when
+@@ -550,7 +559,11 @@
+   #SEC phase
+   AppleSiliconPkg/PrePi/PrePi.inf {
+     <LibraryClasses>
++!if $(AIC_BUILD) == TRUE
+     SerialPortLib|AppleSiliconPkg/Library/FbConsoleSerialPortLib/FbConsoleSerialPortLib.inf
++!else
++    SerialPortLib|AppleSiliconPkg/Library/AppleUartSerialPortLib/AppleUartSerialPortLib.inf
++!endif
+   }
+ 
+   #
+diff --git a/Silicon/Apple/T600XFamilyPkg/Library/MemoryInitPeiLib/MemoryInitPeiLib.c b/Silicon/Apple/T600XFamilyPkg/Library/MemoryInitPeiLib/MemoryInitPeiLib.c
+index 3f29281..3738448 100644
+--- a/Silicon/Apple/T600XFamilyPkg/Library/MemoryInitPeiLib/MemoryInitPeiLib.c
++++ b/Silicon/Apple/T600XFamilyPkg/Library/MemoryInitPeiLib/MemoryInitPeiLib.c
+@@ -29,6 +29,7 @@
+ #include <Library/T600XFamilyVirtualMemoryMapDefines.h>
+ 
+ #define MAX_VIRTUAL_MEMORY_MAP_DESCRIPTORS 39
++#define PREPI_SCRATCH_RESERVED_SIZE 0x02000000ULL
+ 
+ #define DDR_ATTRIBUTES_CACHED           ARM_MEMORY_REGION_ATTRIBUTE_WRITE_BACK
+ #define DDR_ATTRIBUTES_UNCACHED         ARM_MEMORY_REGION_ATTRIBUTE_UNCACHED_UNBUFFERED
+@@ -37,6 +38,78 @@ VOID BuildMemoryTypeInformationHob(VOID);
+ 
+ VOID BuildVirtualMemoryMap(OUT ARM_MEMORY_REGION_DESCRIPTOR **VirtualMemoryMap);
+ 
++STATIC
++VOID
++ReserveCopiedFirmwareRegion (
++  IN EFI_PHYSICAL_ADDRESS  RegionBase,
++  IN UINT64                RegionSize,
++  IN EFI_MEMORY_TYPE       MemoryType
++  )
++{
++  EFI_PEI_HOB_POINTERS        NextHob;
++  EFI_RESOURCE_ATTRIBUTE_TYPE ResourceAttributes;
++  UINT64                      ResourceLength;
++  EFI_PHYSICAL_ADDRESS        RegionTop;
++  EFI_PHYSICAL_ADDRESS        ResourceTop;
++
++  RegionTop = RegionBase + RegionSize;
++
++  NextHob.Raw = GetHobList ();
++  while ((NextHob.Raw = GetNextHob (EFI_HOB_TYPE_RESOURCE_DESCRIPTOR, NextHob.Raw)) != NULL) {
++    if ((NextHob.ResourceDescriptor->ResourceType == EFI_RESOURCE_SYSTEM_MEMORY) &&
++        (RegionBase >= NextHob.ResourceDescriptor->PhysicalStart) &&
++        (RegionTop <= NextHob.ResourceDescriptor->PhysicalStart + NextHob.ResourceDescriptor->ResourceLength))
++    {
++      ResourceAttributes = NextHob.ResourceDescriptor->ResourceAttribute;
++      ResourceLength     = NextHob.ResourceDescriptor->ResourceLength;
++      ResourceTop        = NextHob.ResourceDescriptor->PhysicalStart + ResourceLength;
++
++      if (RegionBase == NextHob.ResourceDescriptor->PhysicalStart) {
++        if (RegionTop < ResourceTop) {
++          BuildResourceDescriptorHob (
++            EFI_RESOURCE_SYSTEM_MEMORY,
++            ResourceAttributes,
++            RegionBase,
++            RegionSize
++            );
++
++          NextHob.ResourceDescriptor->PhysicalStart  += RegionSize;
++          NextHob.ResourceDescriptor->ResourceLength -= RegionSize;
++        }
++      } else {
++        BuildResourceDescriptorHob (
++          EFI_RESOURCE_SYSTEM_MEMORY,
++          ResourceAttributes,
++          RegionBase,
++          RegionSize
++          );
++
++        NextHob.ResourceDescriptor->ResourceLength = RegionBase - NextHob.ResourceDescriptor->PhysicalStart;
++
++        if (RegionTop < ResourceTop) {
++          BuildResourceDescriptorHob (
++            EFI_RESOURCE_SYSTEM_MEMORY,
++            ResourceAttributes,
++            RegionTop,
++            ResourceTop - RegionTop
++            );
++        }
++      }
++
++      BuildMemoryAllocationHob (
++        RegionBase,
++        RegionSize,
++        MemoryType
++        );
++      return;
++    }
++
++    NextHob.Raw = GET_NEXT_HOB (NextHob);
++  }
++
++  ASSERT (FALSE);
++}
++
+ STATIC VOID InitMmu(IN ARM_MEMORY_REGION_DESCRIPTOR *MemoryTable)
+ {
+     VOID *MemoryTranslationTableBase;
+@@ -200,6 +273,20 @@ EFI_STATUS EFIAPI MemoryPeim(IN EFI_PHYSICAL_ADDRESS UefiMemoryBase, IN UINT64 U
+     ASSERT (Found);
+   }
+ 
++  //
++  // PrePi copies boot_args and the ADT into a fixed DRAM scratch window before
++  // DXE starts. Reserve that window so later allocations cannot overwrite it.
++  //
++  if ((PcdGet64 (PcdBootArgsPointer) >= PcdGet64 (PcdSystemMemoryBase)) &&
++      (PcdGet64 (PcdBootArgsPointer) + PREPI_SCRATCH_RESERVED_SIZE <= SystemMemoryTop))
++  {
++    ReserveCopiedFirmwareRegion (
++      PcdGet64 (PcdBootArgsPointer),
++      PREPI_SCRATCH_RESERVED_SIZE,
++      EfiACPIMemoryNVS
++      );
++  }
++
+   // Build Memory Allocation Hob
+   InitMmu (MemoryTable);
+ 
+@@ -487,4 +574,4 @@ VOID BuildVirtualMemoryMap(OUT ARM_MEMORY_REGION_DESCRIPTOR **VirtualMemoryMap)
+   ASSERT((Index + 1) <= MAX_VIRTUAL_MEMORY_MAP_DESCRIPTORS);
+ 
+   *VirtualMemoryMap = VirtualMemoryTable;
+-}
+\ No newline at end of file
++}
+diff --git a/Silicon/Apple/T600XFamilyPkg/Library/MemoryInitPeiLib/MemoryInitPeiLib.inf b/Silicon/Apple/T600XFamilyPkg/Library/MemoryInitPeiLib/MemoryInitPeiLib.inf
+index 21b549a..b151ff1 100644
+--- a/Silicon/Apple/T600XFamilyPkg/Library/MemoryInitPeiLib/MemoryInitPeiLib.inf
++++ b/Silicon/Apple/T600XFamilyPkg/Library/MemoryInitPeiLib/MemoryInitPeiLib.inf
+@@ -59,6 +59,7 @@
+   gArmTokenSpaceGuid.PcdFdBaseAddress
+   gArmTokenSpaceGuid.PcdSystemMemorySize
+   gArmTokenSpaceGuid.PcdSystemMemoryBase
++  gAppleSiliconPkgTokenSpaceGuid.PcdBootArgsPointer
+   gAppleSiliconPkgTokenSpaceGuid.PcdFrameBufferAddress
+   gAppleSiliconPkgTokenSpaceGuid.PcdFrameBufferSize
+ 
+diff --git a/Silicon/Apple/T600XFamilyPkg/T600XFamilyPkg.dsc.inc b/Silicon/Apple/T600XFamilyPkg/T600XFamilyPkg.dsc.inc
+index b0e7075..7df9ed2 100644
+--- a/Silicon/Apple/T600XFamilyPkg/T600XFamilyPkg.dsc.inc
++++ b/Silicon/Apple/T600XFamilyPkg/T600XFamilyPkg.dsc.inc
+@@ -46,8 +46,10 @@
+   gAppleSiliconPkgTokenSpaceGuid.PcdClusterCount|3|UINT32|0x00004407
+   gAppleSiliconPkgTokenSpaceGuid.PcdAppleSartVersion|3
+   gAppleSiliconPkgTokenSpaceGuid.PcdXhciPcieDeviceNumber|3
+-  gAppleSiliconPkgTokenSpaceGuid.PcdBootArgsPointer|0x10A00000000
+-  gAppleSiliconPkgTokenSpaceGuid.PcdAdtPointer|0x10A00004000
++  # Keep the PrePi scratch copies of boot_args and the ADT in the first GiB of
++  # DRAM so they exist on 16/32/64 GiB T600x machines alike.
++  gAppleSiliconPkgTokenSpaceGuid.PcdBootArgsPointer|0x10002000000
++  gAppleSiliconPkgTokenSpaceGuid.PcdAdtPointer|0x10002100000
+ #AIC/GIC configuration settings
+ !if $(AIC_BUILD) == FALSE
+   #
+-- 
+2.50.1 (Apple Git-155)
+

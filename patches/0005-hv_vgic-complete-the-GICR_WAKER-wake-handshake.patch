@@ -1,7 +1,7 @@
 From de22ecae5e506f4fca05359ef9f0a82315ba8151 Mon Sep 17 00:00:00 2001
 From: jjsaw911 <67763726+jjsaw911@users.noreply.github.com>
 Date: Wed, 8 Jul 2026 15:24:53 -0500
-Subject: [PATCH 5/6] hv_vgic: complete the GICR_WAKER wake handshake
+Subject: [PATCH 05/11] hv_vgic: complete the GICR_WAKER wake handshake
 
 GICR_WAKER writes stored the raw guest value, but ChildrenAsleep
 (bit 2) is read-only status the redistributor is supposed to update in

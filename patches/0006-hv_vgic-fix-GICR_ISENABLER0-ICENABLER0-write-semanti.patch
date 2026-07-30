@@ -1,7 +1,7 @@
 From 7844aafe8e743f3b31a803cd04ec715748104316 Mon Sep 17 00:00:00 2001
 From: jjsaw911 <67763726+jjsaw911@users.noreply.github.com>
 Date: Wed, 8 Jul 2026 15:25:27 -0500
-Subject: [PATCH 6/6] hv_vgic: fix GICR_ISENABLER0/ICENABLER0 write semantics
+Subject: [PATCH 06/11] hv_vgic: fix GICR_ISENABLER0/ICENABLER0 write semantics
 
 The redistributor enable-register write paths had two bugs:
 

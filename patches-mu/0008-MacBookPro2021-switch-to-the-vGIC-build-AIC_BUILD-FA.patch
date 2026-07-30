@@ -1,7 +1,7 @@
 From 1413bd355fcaf37ac02f4ea808050ed27e2eee4a Mon Sep 17 00:00:00 2001
 From: Joseph Sawyer <joseph.sawyer@outlook.com>
 Date: Wed, 8 Jul 2026 21:47:54 -0500
-Subject: [PATCH 8/8] MacBookPro2021: switch to the vGIC build
+Subject: [PATCH 08/14] MacBookPro2021: switch to the vGIC build
  (AIC_BUILD=FALSE)
 
 With the ArmGicArchLib override fixed, the GIC configuration builds. This

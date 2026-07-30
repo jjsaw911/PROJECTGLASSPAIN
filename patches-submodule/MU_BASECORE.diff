@@ -1,0 +1,22 @@
+diff --git a/MdeModulePkg/Bus/Pci/NonDiscoverablePciDeviceDxe/NonDiscoverablePciDeviceIo.c b/MdeModulePkg/Bus/Pci/NonDiscoverablePciDeviceDxe/NonDiscoverablePciDeviceIo.c
+index 29d1023664..f5c7dd62ed 100644
+--- a/MdeModulePkg/Bus/Pci/NonDiscoverablePciDeviceDxe/NonDiscoverablePciDeviceIo.c
++++ b/MdeModulePkg/Bus/Pci/NonDiscoverablePciDeviceDxe/NonDiscoverablePciDeviceIo.c
+@@ -1016,6 +1016,17 @@ CoherentPciIoAllocateBuffer (
+     AllocType = AllocateAnyPages;
+   }
+ 
++  //
++  // GLASSPAIN Design N override: on this platform the USB DARTs translate ONLY IOVA[0..2GB) (the
++  // winload low-RAM window). Every bus-master buffer -- especially CommonBuffers (xHCI DCBAA / rings /
++  // device contexts) which must be genuinely SHARED with the device via a Map() passthrough and NEVER
++  // bounced -- must live below 2GB or the translated DART can't reach it (root cause of designN-run1's
++  // "failed to start HC - Time out": the HC's 64-bit/DAC path put DCBAA @0x103CB83A000, high, unreachable).
++  // Force sub-2GB regardless of the HC's 64-bit / dual-address-cycle capability chosen above.
++  //
++  AllocAddress = SIZE_2GB - 1;
++  AllocType    = AllocateMaxAddress;
++
+   Status = gBS->AllocatePages (AllocType, MemoryType, Pages, &AllocAddress);
+   if (!EFI_ERROR (Status)) {
+     *HostAddress = (VOID *)(UINTN)AllocAddress;

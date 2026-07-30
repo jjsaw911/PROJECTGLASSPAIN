@@ -1,7 +1,7 @@
 From 2ef426e0ce500963a18ee80b4f58c48cff17ac55 Mon Sep 17 00:00:00 2001
 From: Joseph Sawyer <joseph.sawyer@outlook.com>
 Date: Wed, 8 Jul 2026 21:17:49 -0500
-Subject: [PATCH 5/8] MacBookPro2021/T600X: fix FD base address for T6000 RAM
+Subject: [PATCH 05/14] MacBookPro2021/T600X: fix FD base address for T6000 RAM
  map
 
 FD was linked at 0x830000000 (T8103 RAM base, inherited from the

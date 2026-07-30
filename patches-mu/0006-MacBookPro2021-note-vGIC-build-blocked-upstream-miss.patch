@@ -1,8 +1,8 @@
 From 5b542afcff4a720aba8c1764a85c30ceb275d17b Mon Sep 17 00:00:00 2001
 From: Joseph Sawyer <joseph.sawyer@outlook.com>
 Date: Wed, 8 Jul 2026 21:33:51 -0500
-Subject: [PATCH 6/8] MacBookPro2021: note vGIC build blocked upstream (missing
- ArmGicArchLib)
+Subject: [PATCH 06/14] MacBookPro2021: note vGIC build blocked upstream
+ (missing ArmGicArchLib)
 
 AIC_BUILD=FALSE (the vGIC path required for Windows) fails to build:
 references AppleSiliconPkg/Library/ArmGicArchLib/ArmGicArchLib.inf which

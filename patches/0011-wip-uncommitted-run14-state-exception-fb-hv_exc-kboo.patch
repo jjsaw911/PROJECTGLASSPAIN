@@ -1,0 +1,280 @@
+From a4b41bb908b5f1ee8de01d7e678e9ae0bbcb5a9d Mon Sep 17 00:00:00 2001
+From: J <j@j>
+Date: Thu, 30 Jul 2026 09:09:54 -0500
+Subject: [PATCH 11/11] wip: uncommitted run14+ state
+ (exception/fb/hv_exc/kboot changes)
+
+---
+ src/exception.c | 20 +++++++++--
+ src/fb.c        | 21 +++++++----
+ src/hv_exc.c    | 93 +++++++++++++++++++++++++++++++++++++++++++------
+ src/kboot.c     | 13 ++++++-
+ 4 files changed, 127 insertions(+), 20 deletions(-)
+
+diff --git a/src/exception.c b/src/exception.c
+index 0fd4e27..9b0a4e3 100644
+--- a/src/exception.c
++++ b/src/exception.c
+@@ -10,6 +10,18 @@
+ #include "uart.h"
+ #include "utils.h"
+ 
++/* GLASSPAIN: on unhandled exceptions, freeze with the dump on screen instead of
++ * rebooting, so the crash is readable/photographable. Exit = hold power 10s. */
++static void __attribute__((noreturn)) gp_halt_forever(void)
++{
++    printf("\n"
++           "GP: *** HALTED ON ERROR (halt-on-panic build) ***\n"
++           "GP: The register dump above is the crash log - photograph it.\n"
++           "GP: Hold the power button ~10s to power off.\n");
++    while (1)
++        sysop("wfe");
++}
++
+ #define EL0_STACK_SIZE 0x4000
+ 
+ u8 el0_stack[EL0_STACK_SIZE] ALIGNED(64);
+@@ -135,6 +147,10 @@ void exception_initialize(void)
+     msr(CNTP_CTL_EL0, 7L);
+     msr(CNTV_CTL_EL0, 7L);
+     if (in_el2()) {
++        /* run15b: confirm the HV-init mask theory — this masks the GUEST timers
++         * (EL02) at startup; if the guest never re-clears IMASK, this stays. */
++        printf("GP:init_mask CNTP_EL02 %lx->7 CNTV_EL02 %lx->7\n",
++               mrs(CNTP_CTL_EL02), mrs(CNTV_CTL_EL02));
+         msr(CNTP_CTL_EL02, 7L);
+         msr(CNTV_CTL_EL02, 7L);
+     }
+@@ -348,7 +364,7 @@ void exc_sync(u64 *regs)
+         case GUARD_OFF:
+         default:
+             printf("Unhandled exception, rebooting...\n");
+-            flush_and_reboot();
++            gp_halt_forever();
+     }
+ 
+     exc_count++;
+@@ -478,7 +494,7 @@ void exc_serr(u64 *regs)
+ 
+     if ((exc_guard & GUARD_TYPE_MASK) == GUARD_OFF) {
+         printf("Unhandled exception, rebooting...\n");
+-        flush_and_reboot();
++        gp_halt_forever();
+     }
+ 
+     exc_count++;
+diff --git a/src/fb.c b/src/fb.c
+index 2b85d9a..8de199b 100644
+--- a/src/fb.c
++++ b/src/fb.c
+@@ -418,7 +418,14 @@ void fb_init(bool clear)
+                     MAIR_IDX_NORMAL_NC, PERM_RW);
+ 
+     fb.ptr = malloc(fb.size);
+-    memcpy(fb.ptr, fb.hwptr, fb.size);
++    /* GLASSPAIN bring-up: skip the full-size (~30MB at 3456x2234) shadow
++     * preload. Under the HV the guest's shadow/NC-framebuffer region can be
++     * stage-2 SOFTWARE-mapped (PTE_VALID clear), so every load/store in this
++     * copy takes a stage-2 data abort into EL2 and is emulated one at a time
++     * (~us each). ~7.5M accesses => an effectively infinite hang BEFORE the
++     * guest ever reaches "Checking for payloads". The console redraws its own
++     * content, so a stale/garbage screen here is cosmetic on a serial bring-up. */
++    (void)fb.hwptr; // was: memcpy(fb.ptr, fb.hwptr, fb.size);
+ 
+     // This is the touchbar, make everything tiny
+     if (chip_id == T8012) {
+@@ -477,12 +484,12 @@ void fb_init(bool clear)
+         }
+     }
+ 
+-    if (clear) {
+-        memset32(fb.ptr, 0, fb.size);
+-    } else {
+-        // Workaround for m1n1 stage 1 framebuffer UAF bug
+-        memset32(fb.ptr, 0, min(256, fb.size));
+-    }
++    /* GLASSPAIN bring-up: never issue the full-size clear either (same per-store
++     * stage-2 trap storm as the preload above). The 256-byte fill is enough to
++     * dodge the m1n1 stage-1 framebuffer UAF; the rest stays uninitialized
++     * (cosmetic). `clear` is intentionally ignored during bring-up. */
++    (void)clear;
++    memset32(fb.ptr, 0, min(256, fb.size));
+ 
+     fb_clear_console();
+ 
+diff --git a/src/hv_exc.c b/src/hv_exc.c
+index 84f94fd..0339de1 100644
+--- a/src/hv_exc.c
++++ b/src/hv_exc.c
+@@ -187,7 +187,7 @@ void hv_add_time(s64 time)
+ #define GP_TIMER_DEBUG 1
+ #define GP_FORCE_TIMER 0
+ 
+-static void hv_update_fiq(void)
++static void hv_update_fiq(struct exc_info *ctx)
+ {
+     u64 hcr = mrs(HCR_EL2);
+     bool fiq_pending = false;
+@@ -196,10 +196,33 @@ static void hv_update_fiq(void)
+     {
+         static u64 gp_n = 0;
+         gp_n++;
++        /* run17: catch the guest's FIRST EL1 sync abort before Mu's exception
++         * handler recurses and overwrites the syndrome. ESR_EL12 holds the
++         * guest's last EL1 exception; print once per NEW abort value. Checked
++         * EVERY tick (ungated) so the short pre-recursion window is caught. */
++        {
++            static u64 gp_last_gesr = 0;
++            u64 gesr = mrs(ESR_EL12);
++            u32 gec = FIELD_GET(ESR_EC, gesr);
++            if (gesr != gp_last_gesr &&
++                (gec == 0x24 || gec == 0x25 || gec == 0x20 || gec == 0x21)) {
++                gp_last_gesr = gesr;
++                printf("GP[gfault] ESR_EL1=%lx ec=%x ELR_EL1=%lx FAR_EL1=%lx SPSR=%lx\n",
++                       gesr, gec, mrs(ELR_EL12), mrs(FAR_EL12), mrs(SPSR_EL12));
++            }
++        }
+         if ((gp_n & 0x7ff) == 0) {
+             printf("GP[fiq] n=%lu CNTP_EL02=%lx CNTV_EL02=%lx PCT=%lx free_lr=%d\n",
+                    gp_n, mrs(CNTP_CTL_EL02), mrs(CNTV_CTL_EL02), mrs(CNTPCT_EL0),
+                    hv_vgic3_get_free_lr());
++            /* run16: continuous guest-PC + operand sampling (no break-in needed).
++             * If the guest is pinned in memset32, ELR sits at that PC and
++             * x0=dst / x2=remaining-count show where it writes and whether it
++             * makes progress between samples. x30 = caller of the mem routine. */
++            if (ctx)
++                printf("GP[pc] elr=%lx spsr=%lx x0=%lx x1=%lx x2=%lx x30=%lx\n",
++                       mrs(ELR_EL2), mrs(SPSR_EL2), ctx->regs[0], ctx->regs[1],
++                       ctx->regs[2], ctx->regs[30]);
+         }
+ #if GP_FORCE_TIMER && defined(ENABLE_VGIC_MODULE)
+         if ((gp_n % 4000) == 0 && hv_vgic3_get_free_lr() != -1) {
+@@ -317,12 +340,62 @@ static bool hv_handle_msr_unlocked(struct exc_info *ctx, u64 iss)
+         SYSREG_PASS(SYS_IMP_APL_CORE_NRG_ACC_DAT);
+         SYSREG_PASS(SYS_IMP_APL_CORE_SRM_NRG_ACC_DAT);
+         /* Architectural timer, for ECV */
+-        SYSREG_MAP(SYS_CNTV_CTL_EL0, SYS_CNTV_CTL_EL02)
+-        SYSREG_MAP(SYS_CNTV_CVAL_EL0, SYS_CNTV_CVAL_EL02)
+-        SYSREG_MAP(SYS_CNTV_TVAL_EL0, SYS_CNTV_TVAL_EL02)
+-        SYSREG_MAP(SYS_CNTP_CTL_EL0, SYS_CNTP_CTL_EL02)
+-        SYSREG_MAP(SYS_CNTP_CVAL_EL0, SYS_CNTP_CVAL_EL02)
+-        SYSREG_MAP(SYS_CNTP_TVAL_EL0, SYS_CNTP_TVAL_EL02)
++        /* GLASSPAIN run15: log guest timer-control WRITES so we can see whether
++         * the guest ever UNMASKS (IMASK=0) or only ever leaves the timer masked
++         * (IMASK=1, the run14 steady state). Reads still pass silently.
++         * bit0=ENABLE bit1=IMASK bit2=ISTATUS(read-only). */
++        case SYSREG_ISS(SYS_CNTV_CTL_EL0):
++            if (is_read)
++                regs[rt] = _mrs(sr_tkn(SYS_CNTV_CTL_EL02));
++            else {
++                printf("GP:vctl_wr guest<=%lx was=%lx PCT=%lx\n", regs[rt],
++                       mrs(CNTV_CTL_EL02), mrs(CNTPCT_EL0));
++                _msr(sr_tkn(SYS_CNTV_CTL_EL02), regs[rt]);
++            }
++            return true;
++        /* run15b: also log timer-ARM writes (CVAL absolute / TVAL relative) so
++         * one boot shows the whole guest timer setup, not just the mask. */
++        case SYSREG_ISS(SYS_CNTV_CVAL_EL0):
++            if (is_read)
++                regs[rt] = _mrs(sr_tkn(SYS_CNTV_CVAL_EL02));
++            else {
++                printf("GP:vcval_wr guest<=%lx PCT=%lx\n", regs[rt], mrs(CNTPCT_EL0));
++                _msr(sr_tkn(SYS_CNTV_CVAL_EL02), regs[rt]);
++            }
++            return true;
++        case SYSREG_ISS(SYS_CNTV_TVAL_EL0):
++            if (is_read)
++                regs[rt] = _mrs(sr_tkn(SYS_CNTV_TVAL_EL02));
++            else {
++                printf("GP:vtval_wr guest<=%lx PCT=%lx\n", regs[rt], mrs(CNTPCT_EL0));
++                _msr(sr_tkn(SYS_CNTV_TVAL_EL02), regs[rt]);
++            }
++            return true;
++        case SYSREG_ISS(SYS_CNTP_CTL_EL0):
++            if (is_read)
++                regs[rt] = _mrs(sr_tkn(SYS_CNTP_CTL_EL02));
++            else {
++                printf("GP:pctl_wr guest<=%lx was=%lx PCT=%lx\n", regs[rt],
++                       mrs(CNTP_CTL_EL02), mrs(CNTPCT_EL0));
++                _msr(sr_tkn(SYS_CNTP_CTL_EL02), regs[rt]);
++            }
++            return true;
++        case SYSREG_ISS(SYS_CNTP_CVAL_EL0):
++            if (is_read)
++                regs[rt] = _mrs(sr_tkn(SYS_CNTP_CVAL_EL02));
++            else {
++                printf("GP:pcval_wr guest<=%lx PCT=%lx\n", regs[rt], mrs(CNTPCT_EL0));
++                _msr(sr_tkn(SYS_CNTP_CVAL_EL02), regs[rt]);
++            }
++            return true;
++        case SYSREG_ISS(SYS_CNTP_TVAL_EL0):
++            if (is_read)
++                regs[rt] = _mrs(sr_tkn(SYS_CNTP_TVAL_EL02));
++            else {
++                printf("GP:ptval_wr guest<=%lx PCT=%lx\n", regs[rt], mrs(CNTPCT_EL0));
++                _msr(sr_tkn(SYS_CNTP_TVAL_EL02), regs[rt]);
++            }
++            return true;
+         /* Spammy stuff seen on t600x p-cores */
+         /* These are PMU/PMC registers */
+         SYSREG_PASS(sys_reg(3, 2, 15, 12, 0));
+@@ -1108,7 +1181,7 @@ static void hv_exc_entry(void)
+ static void hv_exc_exit(struct exc_info *ctx)
+ {
+     hv_wdt_breadcrumb('x');
+-    hv_update_fiq();
++    hv_update_fiq(ctx);
+     /* reenable PMU counters */
+     reg_set(SYS_IMP_APL_PMCR0, PERCPU(exc_entry_pmcr0_cnt));
+     msr(CNTVOFF_EL2, stolen_time);
+@@ -1165,7 +1238,7 @@ void hv_exc_sync(struct exc_info *ctx)
+         hv_wdt_breadcrumb('#');
+         ctx->elr += 4;
+         hv_set_elr(ctx->elr);
+-        hv_update_fiq();
++        hv_update_fiq(ctx);
+         hv_wdt_breadcrumb('s');
+         return;
+     }
+@@ -1329,7 +1402,7 @@ void hv_exc_fiq(struct exc_info *ctx)
+ 
+     if (smp_id() != interruptible_cpu && !(mrs(ISR_EL1) & 0x40) && hv_want_cpu == -1) {
+         // Non-interruptible CPU and it was just a timer tick (or spurious), so just update FIQs
+-        hv_update_fiq();
++        hv_update_fiq(ctx);
+         hv_arm_tick(true);
+         return;
+     }
+diff --git a/src/kboot.c b/src/kboot.c
+index 6f800d0..7aaeffc 100644
+--- a/src/kboot.c
++++ b/src/kboot.c
+@@ -2649,13 +2649,24 @@ int kboot_prepare_adt(void) {
+     u64 aligned_size = ALIGN_UP(cur_boot_args.devtree_size, SZ_16K);
+     void *adt_el2 = memalign(SZ_16K, aligned_size);
+ 
++    /* GLASSPAIN fix (2026-07-12): this buffer was never populated, so
++     * adt_setprop below walked uninitialized heap as an ADT; the original
++     * code also remapped the buffer's own VA onto the nonexistent ADT_EL2
++     * physical alias, so the first touch died with a synchronous external
++     * abort (the silent direct-boot reboot loop first seen 2026-07-08).
++     * Copy the real ADT and map only the alias VA onto the buffer, checked. */
++    if (!adt_el2) {
++        printf("kboot_prepare_adt: ADT copy alloc failed\n");
++        return -1;
++    }
++    memcpy(adt_el2, adt, cur_boot_args.devtree_size);
++
+     u64 adt_base;
+     if(chip_id == T8103 || chip_id == T8112)
+         adt_base = ADT_EL2_36_BIT;
+     else
+         adt_base = ADT_EL2_42_BIT;
+ 
+-    mmu_add_mapping((u64)adt_el2, adt_base, aligned_size, MAIR_IDX_NORMAL_NC, PERM_RW);
+     mmu_add_mapping(adt_base, (u64)adt_el2, aligned_size, MAIR_IDX_NORMAL_NC, PERM_RW);
+ 
+     void *original_adt = adt;
+-- 
+2.50.1 (Apple Git-155)
+

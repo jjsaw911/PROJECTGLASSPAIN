@@ -1,7 +1,7 @@
 From 17c9d0c6bdc72f3c1bf083d95f97515f0daa125c Mon Sep 17 00:00:00 2001
 From: jjsaw911 <joseph.sawyer@outlook.com>
 Date: Wed, 8 Jul 2026 17:16:04 -0500
-Subject: [PATCH 2/8] T600XFamilyPkg: add static MADT (GICv3 layout matching
+Subject: [PATCH 02/14] T600XFamilyPkg: add static MADT (GICv3 layout matching
  m1n1_windows vGIC)
 
 Adapted from T810XFamilyPkg. Describes 8 GICCs (2 Icestorm + 6 Firestorm

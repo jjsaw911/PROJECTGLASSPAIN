@@ -1,7 +1,7 @@
 From b9c884acc413f2264da482f0388917c2775d6b76 Mon Sep 17 00:00:00 2001
 From: jjsaw911 <67763726+jjsaw911@users.noreply.github.com>
 Date: Wed, 8 Jul 2026 14:45:51 -0500
-Subject: [PATCH] hv_vgic: drain SW pending queue from the underflow
+Subject: [PATCH 03/11] hv_vgic: drain SW pending queue from the underflow
  maintenance IRQ
 
 The per-CPU SW pending queue previously only drained on trapped EOIR

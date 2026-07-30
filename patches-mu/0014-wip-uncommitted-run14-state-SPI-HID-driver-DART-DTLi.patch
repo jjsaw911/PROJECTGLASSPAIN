@@ -1,0 +1,3236 @@
+From 218b347338a6edfd5a01182044ce6a696fca0ddf Mon Sep 17 00:00:00 2001
+From: J <j@j>
+Date: Thu, 30 Jul 2026 09:09:55 -0500
+Subject: [PATCH 14/14] wip: uncommitted run14+ state (SPI-HID driver, DART,
+ DTLib, dsc/fdf)
+
+---
+ Platform/MacBookPro2021Pkg/MacBookPro2021.dsc |   9 +-
+ Platform/MacBookPro2021Pkg/MacBookPro2021.fdf |   5 +
+ .../AppleSiliconPkg/AppleSiliconPkg.dsc.inc   |   6 +
+ .../AppleDartIoMmuDxe/AppleDartIoMmuDxe.c     | 544 ++++++++++-------
+ .../Drivers/AppleSpiHidDxe/AppleSpiHid.h      | 327 +++++++++++
+ .../Drivers/AppleSpiHidDxe/AppleSpiHidDxe.c   | 460 +++++++++++++++
+ .../Drivers/AppleSpiHidDxe/AppleSpiHidDxe.inf |  81 +++
+ .../Drivers/AppleSpiHidDxe/Gpio.c             |  73 +++
+ .../Drivers/AppleSpiHidDxe/Keyboard.c         | 546 ++++++++++++++++++
+ .../Drivers/AppleSpiHidDxe/SpiController.c    | 266 +++++++++
+ .../Drivers/AppleSpiHidDxe/SpiHidTransport.c  | 543 +++++++++++++++++
+ .../Library/AppleDTLib/AppleDTLib.c           |  16 +-
+ .../MemoryInitPeiLib/MemoryInitPeiLib.c       |  51 +-
+ build-gcc.sh                                  |  36 ++
+ build.sh                                      |  32 +
+ 15 files changed, 2785 insertions(+), 210 deletions(-)
+ create mode 100644 Silicon/Apple/AppleSiliconPkg/Drivers/AppleSpiHidDxe/AppleSpiHid.h
+ create mode 100644 Silicon/Apple/AppleSiliconPkg/Drivers/AppleSpiHidDxe/AppleSpiHidDxe.c
+ create mode 100644 Silicon/Apple/AppleSiliconPkg/Drivers/AppleSpiHidDxe/AppleSpiHidDxe.inf
+ create mode 100644 Silicon/Apple/AppleSiliconPkg/Drivers/AppleSpiHidDxe/Gpio.c
+ create mode 100644 Silicon/Apple/AppleSiliconPkg/Drivers/AppleSpiHidDxe/Keyboard.c
+ create mode 100644 Silicon/Apple/AppleSiliconPkg/Drivers/AppleSpiHidDxe/SpiController.c
+ create mode 100644 Silicon/Apple/AppleSiliconPkg/Drivers/AppleSpiHidDxe/SpiHidTransport.c
+ create mode 100755 build-gcc.sh
+ create mode 100755 build.sh
+
+diff --git a/Platform/MacBookPro2021Pkg/MacBookPro2021.dsc b/Platform/MacBookPro2021Pkg/MacBookPro2021.dsc
+index 584f4b3..5ace9d9 100644
+--- a/Platform/MacBookPro2021Pkg/MacBookPro2021.dsc
++++ b/Platform/MacBookPro2021Pkg/MacBookPro2021.dsc
+@@ -76,4 +76,11 @@ MacBookPro2021Pkg/AcpiTables/DeviceAcpiTables.inf
+ !include MacBookProTouchBarFamilyPkg/MacBookProTouchBarFamilyPkg.dsc.inc
+ !include T600XFamilyPkg/T600XFamilyPkg.dsc.inc
+ !include AppleSiliconPkg/AppleSiliconPkg.dsc.inc
+-!include AppleSiliconPkg/FrontpageDsc.inc
+\ No newline at end of file
++!include AppleSiliconPkg/FrontpageDsc.inc
++
++# GLASSPAIN: this section must stay AFTER the !includes -- DSC parsing is last-wins, and
++# AppleSiliconPkg.dsc.inc sets PcdPlatformBootTimeOut|3. No input devices exist yet, so the
++# BDS boot-menu hotkey wait is pure dead time on an old battery: boot the first option
++# immediately.
++[PcdsFixedAtBuild.common]
++  gEfiMdePkgTokenSpaceGuid.PcdPlatformBootTimeOut|0
+\ No newline at end of file
+diff --git a/Platform/MacBookPro2021Pkg/MacBookPro2021.fdf b/Platform/MacBookPro2021Pkg/MacBookPro2021.fdf
+index bc7e9d5..79d9c83 100644
+--- a/Platform/MacBookPro2021Pkg/MacBookPro2021.fdf
++++ b/Platform/MacBookPro2021Pkg/MacBookPro2021.fdf
+@@ -182,6 +182,11 @@ FvNameGuid         = 84c90f2e-22a5-4c84-a199-a17f7ea7cf6d
+   #
+   INF AppleSiliconPkg/Drivers/AppleUsbTypeCBringupDxe/AppleUsbTypeCBringupDxe.inf
+ 
++  #
++  # GLASSPAIN: Apple SPI-HID internal keyboard/trackpad transport.
++  #
++  INF AppleSiliconPkg/Drivers/AppleSpiHidDxe/AppleSpiHidDxe.inf
++
+   #
+   # Usb Support
+   #
+diff --git a/Silicon/Apple/AppleSiliconPkg/AppleSiliconPkg.dsc.inc b/Silicon/Apple/AppleSiliconPkg/AppleSiliconPkg.dsc.inc
+index e21b281..7a2e070 100644
+--- a/Silicon/Apple/AppleSiliconPkg/AppleSiliconPkg.dsc.inc
++++ b/Silicon/Apple/AppleSiliconPkg/AppleSiliconPkg.dsc.inc
+@@ -651,6 +651,12 @@
+   #
+   AppleSiliconPkg/Drivers/AppleUsbTypeCBringupDxe/AppleUsbTypeCBringupDxe.inf
+ 
++  #
++  # GLASSPAIN: Apple SPI-HID internal keyboard/trackpad transport (ported from Asahi
++  # spi-apple + spi-hid-apple). Phase 0 = register sanity probe.
++  #
++  AppleSiliconPkg/Drivers/AppleSpiHidDxe/AppleSpiHidDxe.inf
++
+   #
+   # Generic ACPI tables. (Basically just GTDT)
+   #
+diff --git a/Silicon/Apple/AppleSiliconPkg/Drivers/AppleDartIoMmuDxe/AppleDartIoMmuDxe.c b/Silicon/Apple/AppleSiliconPkg/Drivers/AppleDartIoMmuDxe/AppleDartIoMmuDxe.c
+index e9b6c29..73fe0a4 100644
+--- a/Silicon/Apple/AppleSiliconPkg/Drivers/AppleDartIoMmuDxe/AppleDartIoMmuDxe.c
++++ b/Silicon/Apple/AppleSiliconPkg/Drivers/AppleDartIoMmuDxe/AppleDartIoMmuDxe.c
+@@ -48,6 +48,180 @@
+ 
+ APPLE_DART_INFO DartInfo[FixedPcdGet32(PcdAppleNumDwc3Controllers) * 2];
+ 
++//
++// GLASSPAIN Design N (winload low-RAM window + 38-bit DART):
++//   The Windows loader needs <4GB physical RAM. The m1n1 HV stage-2-aliases guest-phys
++//   [0..2GB) -> real host DRAM at a PINNED PA (0x10157c40000). The CPU reaches it fine, but
++//   the USB DARTs are 38-bit (256GB max) and CANNOT express the guest's high (~1TB) RAM in
++//   translated mode -- so we cannot identity-map the high window. Instead: route ALL USB DMA
++//   through the LOW window. The DART is put in TRANSLATE mode with a table that linearly maps
++//   IOVA [0..2GB) -> host PA [0x10157c40000..). Our IoMmu AllocateBuffer forces buffers into
++//   the low window (IOVA == guest-phys < 2GB, which the DART then resolves); Map() passes low
++//   buffers straight through and BOUNCES any high buffer into a low one.
++//
++#define GLASSPAIN_LOWRAM_SIZE      0x0000000080000000ULL   // 2 GB, matches HV + MemoryInitPeiLib
++#define GLASSPAIN_LOWRAM_HOST_PA   0x0000010157c40000ULL   // PINNED host PA of the low window (msg 133)
++
++STATIC UINT64  *mDartL1        = NULL;    // shared L1 table (guest-phys == host-PA; high 1:1 RAM)
++STATIC UINT64  mDartL1DevPa     = 0;      // host-PA of the L1 table (for TTBR programming)
++STATIC BOOLEAN mDartTableBuilt = FALSE;
++
++// Bases of the DARTs we put in translate mode, for the periodic fault poller.
++STATIC UINT64      mTranslatedDarts[FixedPcdGet32(PcdAppleNumDwc3Controllers) * 2];
++STATIC UINTN       mNumTranslatedDarts = 0;
++STATIC EFI_EVENT   mDartErrEvent       = NULL;
++
++// DART_T8020_ERROR (0x40) bit layout (per m1n1 dart.c): FLAG=BIT31 (a fault IS latched),
++// STREAM=bits[27:24], and code bits READ_FAULT=BIT4/WRITE_FAULT=BIT3/NO_PTE=BIT2/NO_PMD=BIT1/NO_TTBR=BIT0.
++#define GP_DART_ERR_FLAG  BIT(31)
++
++//
++// Build the shared DART translation table: IOVA [0..2GB) -> host PA [0x10157c40000..), linear,
++// 16K pages. t8020 geometry: 2048 8-byte entries per 16K L2 page (32MB each); 2GB => 64 L2
++// tables + 1 L1 table (64 valid entries). Returns the host-PA to load into TTBR0, or 0 on error.
++// The tables MUST live in high 1:1 RAM (guest-phys == host-PA) so the DART hardware, which walks
++// them by physical DMA (not via the CPU stage-2), reads them correctly -- verified below.
++//
++STATIC UINT64 BuildLowRamDartTable(IN INT32 Shift)
++{
++  UINTN   EntriesPerL2;
++  UINTN   NumL2;
++  UINTN   TotalL2Entries;
++  UINTN   i;
++  UINT64  *L2;
++  UINT64  Pa;
++
++  if (mDartTableBuilt) {
++    return mDartL1DevPa;
++  }
++
++  EntriesPerL2   = DART_PAGE_SIZE / sizeof(UINT64);                 // 2048
++  NumL2          = GLASSPAIN_LOWRAM_SIZE / DART_PAGE_SIZE / EntriesPerL2;  // 64
++  TotalL2Entries = NumL2 * EntriesPerL2;                            // 131072
++
++  //
++  // L2 tables (contiguous, 16K-aligned). AllocateAlignedPages allocates top-down from the
++  // high (1:1) DRAM window, so these land at guest-phys == host-PA. Sanity-check that.
++  //
++  L2 = (UINT64 *)AllocateAlignedPages(EFI_SIZE_TO_PAGES(NumL2 * DART_PAGE_SIZE), DART_PAGE_SIZE);
++  if (L2 == NULL) {
++    DEBUG((DEBUG_ERROR, "GLASSPAIN DART: L2 alloc failed\n"));
++    return 0;
++  }
++  if ((UINT64)(UINTN)L2 < GLASSPAIN_LOWRAM_SIZE) {
++    DEBUG((DEBUG_ERROR, "GLASSPAIN DART: L2 landed in the low window (0x%p) -- not 1:1, aborting\n", L2));
++    return 0;
++  }
++
++  for (i = 0; i < TotalL2Entries; i++) {
++    Pa = GLASSPAIN_LOWRAM_HOST_PA + (UINT64)i * DART_PAGE_SIZE;
++    L2[i] = (Pa >> Shift) | DART_L2_VALID | DART_L2_START(0ULL) | DART_L2_END(~0ULL);
++  }
++  WriteBackInvalidateDataCacheRange((VOID *)L2, NumL2 * DART_PAGE_SIZE);
++
++  //
++  // L1 table (1 page): entry i -> L2 table i.
++  //
++  mDartL1 = (UINT64 *)AllocateAlignedPages(EFI_SIZE_TO_PAGES(DART_PAGE_SIZE), DART_PAGE_SIZE);
++  if (mDartL1 == NULL) {
++    DEBUG((DEBUG_ERROR, "GLASSPAIN DART: L1 alloc failed\n"));
++    return 0;
++  }
++  if ((UINT64)(UINTN)mDartL1 < GLASSPAIN_LOWRAM_SIZE) {
++    DEBUG((DEBUG_ERROR, "GLASSPAIN DART: L1 landed in the low window -- not 1:1, aborting\n"));
++    return 0;
++  }
++  ZeroMem(mDartL1, DART_PAGE_SIZE);
++  for (i = 0; i < NumL2; i++) {
++    UINT64 L2Pa = (UINT64)(UINTN)L2 + (UINT64)i * DART_PAGE_SIZE;
++    // FLAT format (per m1n1 dart.c): L1 table pointers use the SAME encoding as page PTEs --
++    // (phys >> Shift) | VALID, bit0 only. NOT DART_L1_TABLE(0x3): bit1 is REALTIME on t6000, not
++    // a "table" type bit, and setting it on a table pointer is what the dead u-boot-derived code
++    // got wrong (it "never worked").
++    mDartL1[i] = (L2Pa >> Shift) | DART_L2_VALID;
++  }
++  WriteBackInvalidateDataCacheRange((VOID *)mDartL1, DART_PAGE_SIZE);
++
++  mDartL1DevPa    = (UINT64)(UINTN)mDartL1;   // high 1:1 => guest-phys == host-PA
++  mDartTableBuilt = TRUE;
++  DEBUG((DEBUG_ERROR,
++    "GLASSPAIN DART: built low-RAM table L1@0x%llx (%u L2 tables) IOVA[0..0x%llx) -> PA 0x%llx\n",
++    mDartL1DevPa, (UINT32)NumL2, (UINT64)GLASSPAIN_LOWRAM_SIZE, (UINT64)GLASSPAIN_LOWRAM_HOST_PA));
++  return mDartL1DevPa;
++}
++
++//
++// Put one DART into TRANSLATE mode with the shared low-RAM table: program TTBR0 for every
++// stream, enable all streams, set TCR=TRANSLATE_ENABLE (clear bypass), flush. Logs any pending
++// DART error so a mis-mapped DMA prints its IOVA instead of a silent xHCI HC halt.
++//
++STATIC VOID ProgramDartTranslate(IN APPLE_DART_INFO *Dart, IN UINT64 L1DevPa)
++{
++  INT32   sid;
++  INT32   i;
++  UINT32  Err;
++
++  for (sid = 0; sid < Dart->Nsid; sid++) {
++    // TTBR0 = L1 table; TTBR1..3 unused (our IOVA window is within TTBR0's 64GB reach).
++    MmioWrite32(Dart->BaseAddress + DART_TTBR(*Dart, sid, 0),
++                (UINT32)((L1DevPa >> DART_TTBR_SHIFT) | Dart->TtbrIsValid));
++    for (i = 1; i < Dart->Nttbr; i++) {
++      MmioWrite32(Dart->BaseAddress + DART_TTBR(*Dart, sid, i), 0);
++    }
++  }
++
++  // Enable all streams (16 => one 32-bit enable word, low 16 bits).
++  MmioWrite32(Dart->BaseAddress + DART_SID_ENABLE(*Dart, 0), 0xFFFFFFFF);
++
++  Dart->TlbFlush((VOID *)Dart);
++
++  for (sid = 0; sid < Dart->Nsid; sid++) {
++    MmioWrite32(Dart->BaseAddress + DART_TCR(*Dart, sid), Dart->TcrTranslateEnable);
++  }
++  Dart->TlbFlush((VOID *)Dart);
++  Dart->BypassMode = FALSE;
++
++  if (mNumTranslatedDarts < ARRAY_SIZE(mTranslatedDarts)) {
++    mTranslatedDarts[mNumTranslatedDarts++] = Dart->BaseAddress;
++  }
++
++  Err = MmioRead32(Dart->BaseAddress + DART_T8020_ERROR);
++  DEBUG((DEBUG_ERROR,
++    "GLASSPAIN DART: 0x%llx TRANSLATE armed (TCR=0x%x, all %d sids) err=0x%x FLAG=%d ADDR=0x%x%08x\n",
++    Dart->BaseAddress, MmioRead32(Dart->BaseAddress + DART_TCR(*Dart, 0)), Dart->Nsid, Err,
++    (Err & GP_DART_ERR_FLAG) ? 1 : 0,
++    MmioRead32(Dart->BaseAddress + DART_T8020_ERROR_ADDR_HI),
++    MmioRead32(Dart->BaseAddress + DART_T8020_ERROR_ADDR_LO)));
++  // Clear any stale/latched error (Apple DART ERROR is write-1-to-clear) so the poller only reports NEW faults.
++  if (Err != 0) {
++    MmioWrite32(Dart->BaseAddress + DART_T8020_ERROR, Err);
++  }
++}
++
++//
++// Periodic poller: any translated DART that latches a fault (FLAG=BIT31) prints its faulting IOVA
++// (ERROR_ADDR) and the fault code, then clears it. This turns a silent "failed to start HC" into a
++// named IOVA -> exactly which buffer/stream the DART couldn't reach.
++//
++STATIC VOID EFIAPI DartErrPoll(IN EFI_EVENT Event, IN VOID *Context)
++{
++  UINTN   i;
++  UINT32  Err;
++
++  for (i = 0; i < mNumTranslatedDarts; i++) {
++    Err = MmioRead32(mTranslatedDarts[i] + DART_T8020_ERROR);
++    if ((Err & GP_DART_ERR_FLAG) != 0) {
++      DEBUG((DEBUG_ERROR,
++        "GLASSPAIN DART FAULT: 0x%llx ERROR=0x%x (stream=%d rd=%d wr=%d noPTE=%d noPMD=%d noTTBR=%d) IOVA=0x%x%08x\n",
++        mTranslatedDarts[i], Err, (Err >> 24) & 0xf,
++        (Err >> 4) & 1, (Err >> 3) & 1, (Err >> 2) & 1, (Err >> 1) & 1, Err & 1,
++        MmioRead32(mTranslatedDarts[i] + DART_T8020_ERROR_ADDR_HI),
++        MmioRead32(mTranslatedDarts[i] + DART_T8020_ERROR_ADDR_LO)));
++      MmioWrite32(mTranslatedDarts[i] + DART_T8020_ERROR, Err);   // W1C
++    }
++  }
++}
++
+ // STATIC
+ // PHYSICAL_ADDRESS
+ // HostToDeviceAddress (
+@@ -87,82 +261,86 @@ STATIC EFI_STATUS EFIAPI AppleDartIoMmuSetAttribute (
+ //   EFI_SUCCESS - mapped the range successfully.
+ //
+ 
++//
++// GLASSPAIN Design N bounce record: when a caller hands us a buffer that is NOT in the low
++// window, we DMA through a low bounce buffer and copy across at Map/Unmap.
++//
++typedef struct {
++  VOID                   *Bounce;    // low buffer (guest-phys < 2GB, DART-reachable)
++  VOID                   *Host;      // caller's original (high) buffer
++  UINTN                  Bytes;
++  EDKII_IOMMU_OPERATION  Operation;
++} GLASSPAIN_DART_BOUNCE;
++
++STATIC
++BOOLEAN
++IsReadOp (IN EDKII_IOMMU_OPERATION Op)   // device reads memory => copy host->bounce before DMA
++{
++  return (BOOLEAN)(Op == EdkiiIoMmuOperationBusMasterRead || Op == EdkiiIoMmuOperationBusMasterRead64 ||
++                   Op == EdkiiIoMmuOperationBusMasterCommonBuffer || Op == EdkiiIoMmuOperationBusMasterCommonBuffer64);
++}
++
++STATIC
++BOOLEAN
++IsWriteOp (IN EDKII_IOMMU_OPERATION Op)  // device writes memory => copy bounce->host after DMA
++{
++  return (BOOLEAN)(Op == EdkiiIoMmuOperationBusMasterWrite || Op == EdkiiIoMmuOperationBusMasterWrite64 ||
++                   Op == EdkiiIoMmuOperationBusMasterCommonBuffer || Op == EdkiiIoMmuOperationBusMasterCommonBuffer64);
++}
++
+ STATIC EFI_STATUS EFIAPI AppleDartIoMmuMap(
+-    IN EDKII_IOMMU_PROTOCOL *This, 
+-    IN EDKII_IOMMU_OPERATION Operation, 
+-    IN VOID *HostAddress, 
+-    IN OUT UINTN *NumberOfBytes, 
+-    OUT EFI_PHYSICAL_ADDRESS *DeviceAddress, 
++    IN EDKII_IOMMU_PROTOCOL *This,
++    IN EDKII_IOMMU_OPERATION Operation,
++    IN VOID *HostAddress,
++    IN OUT UINTN *NumberOfBytes,
++    OUT EFI_PHYSICAL_ADDRESS *DeviceAddress,
+     OUT VOID **Mapping
+     )
+ {
++    UINT64                 Host;
++    UINTN                  Bytes;
++    EFI_PHYSICAL_ADDRESS   BounceAddr;
++    EFI_STATUS             Status;
++    GLASSPAIN_DART_BOUNCE  *B;
+ 
+-    // PHYSICAL_ADDRESS PhysAddr, DmaVirtAddr;
+-    // unsigned long PhysSize, Off;
+-    // INT32 i, idx;
+-    // APPLE_DART_MAPPING *DartMappingInfo;
+-    // UINTN NumBytes = *NumberOfBytes;
+-
+-    // DEBUG((DEBUG_INFO, "%a - mapping memory into IOMMU page tables, with host address 0x%p\n", __FUNCTION__, HostAddress));
+-
+-    // switch(Operation) {
+-    //     //
+-    //     // Treat everything as "common buffer" for now.
+-    //     //
+-    //     case EdkiiIoMmuOperationBusMasterRead:
+-    //     case EdkiiIoMmuOperationBusMasterRead64:
+-    //     case EdkiiIoMmuOperationBusMasterWrite:
+-    //     case EdkiiIoMmuOperationBusMasterWrite64:
+-    //     case EdkiiIoMmuOperationBusMasterCommonBuffer:
+-    //     case EdkiiIoMmuOperationBusMasterCommonBuffer64:
+-    //         //
+-    //         // if we are in bypass mode, just return the address verbatim.
+-    //         //
+-    //         if(DartInfo->BypassMode == TRUE) {
+-    //             *DeviceAddress = (PHYSICAL_ADDRESS)HostAddress;
+-    //             *Mapping = NULL; // nothing to map
+-    //             return EFI_SUCCESS;
+-    //         }
+-
+-    //         //
+-    //         // since the USB-A controller doesn't support bypass mode, the below code MUST work correctly.
+-    //         //
+-    //         DartMappingInfo = AllocateZeroPool(sizeof(APPLE_DART_MAPPING));
+-    //         DartMappingInfo->HostAddr = (PHYSICAL_ADDRESS)HostAddress;
+-    //         PhysAddr = ALIGN_DOWN((PHYSICAL_ADDRESS)HostAddress, DART_PAGE_SIZE);
+-    //         DartMappingInfo->PhysAddress = PhysAddr;
+-    //         Off = (PHYSICAL_ADDRESS)HostAddress - PhysAddr;
+-    //         DartMappingInfo->Offset = Off;
+-    //         PhysSize = ALIGN(NumBytes + Off, DART_PAGE_SIZE);
+-    //         DartMappingInfo->PhysicalSize = PhysSize;
+-    //         DmaVirtAddr = (PHYSICAL_ADDRESS)HostAddress;
+-    //         DartMappingInfo->DmaVirtualAddr = DmaVirtAddr;
+-
+-    //         DartMappingInfo->NumBytes = *NumberOfBytes;
+-
+-    //         idx = DmaVirtAddr / DART_PAGE_SIZE;
+-
+-    //         for(i = 0; i < PhysSize / DART_PAGE_SIZE; i++) {
+-    //             DartInfo->L2[idx + i] = (PhysAddr >> DartInfo->Shift) | DART_L2_VALID | DART_L2_START(0LL) | DART_L2_END(~0LL);
+-    //             PhysAddr += DART_PAGE_SIZE;
+-    //         }
+-    //         WriteBackInvalidateDataCacheRange((VOID *)DartInfo->L2[idx], ((UINTN)DartInfo->L2[idx + i] - (UINTN)DartInfo->L2[idx]));
+-
+-
+-    //         DartInfo->TlbFlush((VOID *)DartInfo);
+-
+-    //         *DeviceAddress = HostToDeviceAddress((VOID *)DmaVirtAddr + Off);
+-    //         DEBUG((DEBUG_INFO, "%a - device address is 0x%llx, Off = 0x%llx, DVA: 0x%llx\n", __FUNCTION__, (DmaVirtAddr + Off), Off, DmaVirtAddr));
+-    //         *Mapping = DartMappingInfo;
+-    //         break;
+-        
+-    //     default:
+-    //         // if we have an invalid operation, just return
+-    //         break;
+-
+-    // }
++    Host  = (UINT64)(UINTN)HostAddress;
++    Bytes = *NumberOfBytes;
+ 
+-    
++    //
++    // Already in the low window: IOVA == guest-phys, the DART's linear table resolves it. No bounce.
++    //
++    if ((Host + Bytes) <= GLASSPAIN_LOWRAM_SIZE) {
++      *DeviceAddress = Host;
++      *Mapping       = NULL;
++      return EFI_SUCCESS;
++    }
++
++    //
++    // High buffer: bounce through a low one (the DART is 38-bit; it can't reach ~1TB IOVA).
++    //
++    BounceAddr = GLASSPAIN_LOWRAM_SIZE - 1;   // AllocateMaxAddress => below 2GB
++    Status = gBS->AllocatePages(AllocateMaxAddress, EfiBootServicesData, EFI_SIZE_TO_PAGES(Bytes), &BounceAddr);
++    if (EFI_ERROR(Status)) {
++      DEBUG((DEBUG_ERROR, "GLASSPAIN DART: bounce alloc (%u bytes) failed: %r\n", (UINT32)Bytes, Status));
++      return EFI_OUT_OF_RESOURCES;
++    }
++
++    B = AllocatePool(sizeof(*B));
++    if (B == NULL) {
++      gBS->FreePages(BounceAddr, EFI_SIZE_TO_PAGES(Bytes));
++      return EFI_OUT_OF_RESOURCES;
++    }
++    B->Bounce    = (VOID *)(UINTN)BounceAddr;
++    B->Host      = HostAddress;
++    B->Bytes     = Bytes;
++    B->Operation = Operation;
++
++    if (IsReadOp(Operation)) {
++      CopyMem(B->Bounce, HostAddress, Bytes);
++    }
++
++    *DeviceAddress = BounceAddr;
++    *Mapping       = B;
+     return EFI_SUCCESS;
+ }
+ 
+@@ -175,42 +353,21 @@ STATIC EFI_STATUS EFIAPI AppleDartIoMmuMap(
+ //
+ 
+ STATIC EFI_STATUS EFIAPI AppleDartIoMmuUnmap(IN EDKII_IOMMU_PROTOCOL *This, IN VOID *Mapping) {
+-    // PHYSICAL_ADDRESS DmaVirtAddr;
+-    // unsigned long PhysSize;
+-    // INT32 i, idx;
+-    // APPLE_DART_MAPPING *DartMappingInfo;
+-
+-    // DartMappingInfo = (APPLE_DART_MAPPING *)Mapping;
+-
+-    // // DEBUG((DEBUG_INFO, "%a - Unmapping memory from IOMMU page tables\n", __FUNCTION__));
+-
+-    // //
+-    // // if we are in bypass mode, there is no conception of unmapping, we're done.
+-    // //
+-    // if(DartInfo->BypassMode == TRUE) {
+-    //     return EFI_SUCCESS;
+-    // }
+-
+-    // //
+-    // // since USB-A controller doesn't support bypass mode, the below code MUST work correctly if that controller is on.
+-    // //
+-
+-    // DmaVirtAddr = ALIGN_DOWN(DartMappingInfo->PhysAddress, DART_PAGE_SIZE);
++    GLASSPAIN_DART_BOUNCE *B;
+ 
+-    // PhysSize = (DartMappingInfo->NumBytes) + (DartMappingInfo->PhysAddress - DmaVirtAddr);
+-    // PhysSize = ALIGN(PhysSize, DART_PAGE_SIZE);
+-
+-    // idx = DmaVirtAddr / DART_PAGE_SIZE;
+-
+-    // for(i = 0; i < PhysSize / DART_PAGE_SIZE; i++) {
+-    //     DartInfo->L2[idx + i] = DART_L2_INVAL;
+-    // }
+-
+-    // WriteBackInvalidateDataCacheRange((VOID *)DartInfo->L2[idx], ((UINTN)DartInfo->L2[idx + i] - (UINTN)DartInfo->L2[idx]));
++    //
++    // NULL mapping => the buffer was already in the low window (passthrough); nothing to undo.
++    //
++    if (Mapping == NULL) {
++      return EFI_SUCCESS;
++    }
+ 
+-    // DartInfo->TlbFlush((VOID *)DartInfo);
+-    // FreeAlignedPages((VOID *)DmaVirtAddr, PhysSize);
+-    
++    B = (GLASSPAIN_DART_BOUNCE *)Mapping;
++    if (IsWriteOp(B->Operation)) {
++      CopyMem(B->Host, B->Bounce, B->Bytes);   // device wrote the bounce; copy back to the caller
++    }
++    gBS->FreePages((EFI_PHYSICAL_ADDRESS)(UINTN)B->Bounce, EFI_SIZE_TO_PAGES(B->Bytes));
++    FreePool(B);
+     return EFI_SUCCESS;
+ }
+ 
+@@ -223,40 +380,36 @@ STATIC EFI_STATUS EFIAPI AppleDartIoMmuUnmap(IN EDKII_IOMMU_PROTOCOL *This, IN V
+ //
+ 
+ STATIC EFI_STATUS EFIAPI AppleDartIoMmuAllocateBuffer (
+-    IN EDKII_IOMMU_PROTOCOL *This, 
+-    IN EFI_ALLOCATE_TYPE Type, 
+-    IN EFI_MEMORY_TYPE MemoryType, 
+-    IN UINTN Pages, 
+-    IN OUT VOID **HostAddress, 
++    IN EDKII_IOMMU_PROTOCOL *This,
++    IN EFI_ALLOCATE_TYPE Type,
++    IN EFI_MEMORY_TYPE MemoryType,
++    IN UINTN Pages,
++    IN OUT VOID **HostAddress,
+     IN UINT64 Attributes
+     )
+ {
+-    // UINTN NewPages;
+-    // NewPages = Pages;
+-    // //
+-    // // The only valid memory types are EfiBootServicesData and EfiRuntimeServicesData.
+-    // // Currently copied from CoherentDmaLib, atm we're just hardcoding DART_PAGE_SIZE as alignment so it should all be good
+-    // //
+-
+-    // //
+-    // // HACK: if this is needed, then because EFI is always allocating pages in increments of 4k, always map 4 times the number
+-    // // of pages requested, so that we always end up with 16k pages from the IOMMU perspective.
+-    // //
+-    // NewPages = 4 * Pages;
+-    // DEBUG((DEBUG_INFO, "%a - Allocating DMA buffer for IOMMU with %d pages\n", __FUNCTION__, NewPages));
+-    // if (MemoryType == EfiBootServicesData) {
+-    //     *HostAddress = AllocateAlignedPages (NewPages, DART_PAGE_SIZE);
+-    // } else if (MemoryType == EfiRuntimeServicesData) {
+-    //     *HostAddress = AllocateAlignedRuntimePages (NewPages, DART_PAGE_SIZE);
+-    // } else {
+-    //     return EFI_INVALID_PARAMETER;
+-    // }
+-
+-    // DEBUG((DEBUG_INFO, "%a - HostAddress is 0x%p\n", __FUNCTION__, *HostAddress));
+-
+-    // if (*HostAddress == NULL) {
+-    //     return EFI_OUT_OF_RESOURCES;
+-    // }
++    EFI_PHYSICAL_ADDRESS  Addr;
++    EFI_STATUS            Status;
++
++    if (MemoryType != EfiBootServicesData && MemoryType != EfiRuntimeServicesData) {
++      return EFI_INVALID_PARAMETER;
++    }
++
++    //
++    // GLASSPAIN Design N: force common buffers INTO the low window (< 2GB). The DART's linear
++    // table then resolves IOVA==guest-phys to the pinned host PA, so Map() of this buffer is a
++    // straight passthrough (no bounce). No 16K alignment needed: the map is byte-linear because
++    // the pinned host PA is 16K-aligned (IOVA X -> host PA base + X for every X).
++    //
++    Addr   = GLASSPAIN_LOWRAM_SIZE - 1;   // AllocateMaxAddress => strictly below 2GB
++    Status = gBS->AllocatePages(AllocateMaxAddress, MemoryType, Pages, &Addr);
++    if (EFI_ERROR(Status)) {
++      DEBUG((DEBUG_ERROR, "GLASSPAIN DART: AllocateBuffer(%u pages) low-window alloc failed: %r\n",
++             (UINT32)Pages, Status));
++      return EFI_OUT_OF_RESOURCES;
++    }
++
++    *HostAddress = (VOID *)(UINTN)Addr;
+     return EFI_SUCCESS;
+ }
+ 
+@@ -266,21 +419,10 @@ STATIC EFI_STATUS EFIAPI AppleDartIoMmuFreeBuffer (
+     IN VOID *HostAddress
+     )
+ {
+-    // UINTN NewPages;
+-    // NewPages = Pages;
+-
+-    // //
+-    // // HACK: if this is needed, then because EFI is always allocating pages in increments of 4k, always map 4 times the number
+-    // // of pages requested, so that we always end up with 16k pages from the IOMMU perspective.
+-    // //
+-    // NewPages = 4 * Pages;
+-
+-    // // DEBUG((DEBUG_INFO, "%a - Freeing DMA buffer at 0x%p, %d pages\n", __FUNCTION__, HostAddress, NewPages));
+-    // if (HostAddress == NULL) {
+-    //     return EFI_INVALID_PARAMETER;
+-    // }
+-
+-    // FreeAlignedPages (HostAddress, NewPages);
++    if (HostAddress == NULL) {
++      return EFI_INVALID_PARAMETER;
++    }
++    gBS->FreePages((EFI_PHYSICAL_ADDRESS)(UINTN)HostAddress, Pages);
+     return EFI_SUCCESS;
+ }
+ 
+@@ -331,6 +473,8 @@ AppleDartIoMmuDxeInitialize(
+     // INT32 NL1, NL2;
+     INT32 sid, i;
+     UINT32 Params2;
++    UINT64 L1DevPa;
++    BOOLEAN AnyTranslate = FALSE;
+     CHAR8 DartNodeName[33];
+     // BOOLEAN DartFound = TRUE; // assume the DART exists to start.
+     //UINT32 Params4;
+@@ -473,63 +617,55 @@ AppleDartIoMmuDxeInitialize(
+ 
+         DartInfo[DartIndex].TlbFlush((VOID *)&DartInfo[DartIndex]);
+ 
++        //
++        // GLASSPAIN Design N: force this USB data DART into TRANSLATE mode with the shared low-RAM
++        // table (IOVA[0..2GB) -> pinned host PA 0x10157c40000). Bypass (the old path) DMAs straight
++        // into the guest's high (~1TB) RAM, which the CPU only reaches via the HV stage-2 alias --
++        // a raw-DMA DART cannot. Translate routes ALL USB DMA through the low window both sides share,
++        // which is what winload needs (<4GB physical RAM) and what the low-window regression broke.
++        //
+         Params2 = MmioRead32(DartInfo[DartIndex].BaseAddress + DART_PARAMS2);
+-        if((Params2 & DART_PARAMS2_BYPASS_SUPPORT) != 0) {
+-            DEBUG((DEBUG_INFO, "AppleDartIoMmuDxeInitialize: USB DART%d supports bypass mode\n", DartIndex));
+-            for(sid = 0; sid < DartInfo[DartIndex].Nsid; sid++) {
+-                MmioWrite32(DartInfo[DartIndex].BaseAddress + DART_TCR(DartInfo[DartIndex], sid), DartInfo[DartIndex].TcrBypass);
+-            }
+-            DartInfo[DartIndex].BypassMode = TRUE;
+-            //
+-            // Bypass mode means the controllers can just DMA right into physical memory so we skip installing the IOMMU protocol.
+-            //
++        DEBUG((DEBUG_ERROR,
++          "GLASSPAIN DART%d @0x%llx compat='%a': PARAMS2=0x%x (bypass-support=%d), Shift=%d -> forcing TRANSLATE\n",
++          DartIndex, DartInfo[DartIndex].BaseAddress, CompatibleStr, Params2,
++          ((Params2 & DART_PARAMS2_BYPASS_SUPPORT) != 0) ? 1 : 0, DartInfo[DartIndex].Shift));
++
++        if (DartInfo[DartIndex].Shift == 0) {
++            DEBUG((DEBUG_ERROR, "GLASSPAIN DART%d: Shift unset (not t6000/t8110?) -- skipping translate\n", DartIndex));
++            continue;
+         }
+ 
+-        //
+-        // if there's no bypass mode available for this DART, set up translation.
+-        // Warning: might not work for some devices given page size shenanigans
+-        // This code is disabled for now while I work out why USB-A DARTs aren't working.
+-        //
+-        // Ntte = DIV_ROUND_UP(DartInfo->DmaVirtAddrEnd, DART_PAGE_SIZE);
+-        // NL2 = DIV_ROUND_UP(Ntte, DART_PAGE_SIZE / sizeof(UINT64));
+-        // NL1 = DIV_ROUND_UP(NL2, DART_PAGE_SIZE / sizeof(UINT64));
+-
+-        // DartInfo->L2 = AllocateAlignedPages(NL2 * DART_PAGE_SIZE, DART_PAGE_SIZE);
+-        // memset(DartInfo->L2, 0, NL2 * DART_PAGE_SIZE);
+-        // WriteBackInvalidateDataCacheRange((VOID *)DartInfo->L2, NL2 * DART_PAGE_SIZE);
+-
+-        // DartInfo->L1 = AllocateAlignedPages(NL1 * DART_PAGE_SIZE, DART_PAGE_SIZE);
+-        // memset(DartInfo->L1, 0, NL1 * DART_PAGE_SIZE);
+-        // L2 = (PHYSICAL_ADDRESS)DartInfo->L2;
+-        // for(i = 0; i < NL2; i++) {
+-        //     DartInfo->L1[i] = (L2 >> DartInfo->Shift) | DART_L1_TABLE;
+-        //     L2 += DART_PAGE_SIZE;
+-        // }
+-        // WriteBackInvalidateDataCacheRange((VOID *)DartInfo->L1, NL1 * DART_PAGE_SIZE);
+-
+-        // for(sid = 0; sid < DartInfo->Nsid; sid++) {
+-        //     Address = (PHYSICAL_ADDRESS)DartInfo->L1;
+-        //     for(i = 0; i < NL1; i++) {
+-        //         MmioWrite32(DartInfo->BaseAddress + DART_TTBR(DartInfo, sid, i), (Address >> DART_TTBR_SHIFT | DartInfo->TtbrIsValid));
+-        //         Address += DART_PAGE_SIZE;
+-        //     }
+-        // }
+-        // DartInfo->TlbFlush((VOID *)DartInfo);
+-
+-        // for(i = 0; i < DartInfo->Nsid / 32; i++) {
+-        //     MmioWrite32(DartInfo->BaseAddress + DART_SID_ENABLE(DartInfo, i), ~0);
+-        // }
+-
+-        // for(sid = 0; sid < DartInfo->Nsid; sid++) {
+-        //     MmioWrite32(DartInfo->BaseAddress + DART_TCR(DartInfo, sid), DartInfo->TcrTranslateEnable);
+-        // }
+-
+-        // return gBS->InstallMultipleProtocolInterfaces (
+-        //                 &ImageHandle,
+-        //                 &gEdkiiIoMmuProtocolGuid,
+-        //                 &mAppleDartIoMmuProtocol,
+-        //                 NULL
+-        //                 );
++        L1DevPa = BuildLowRamDartTable(DartInfo[DartIndex].Shift);
++        if (L1DevPa == 0) {
++            DEBUG((DEBUG_ERROR, "GLASSPAIN DART%d: table build failed, leaving DART untouched\n", DartIndex));
++            continue;
++        }
++        ProgramDartTranslate(&DartInfo[DartIndex], L1DevPa);
++        AnyTranslate = TRUE;
++    }
++
++    //
++    // Install ONE global IoMmu protocol so the xHCI stack routes AllocateBuffer/Map through us
++    // (force buffers into the low window; bounce any high buffer). The DFU/tether DART (usb0) is
++    // deliberately left untouched above -- watch that the serial tether survives this install.
++    //
++    if (AnyTranslate) {
++        EFI_STATUS InstallStatus = gBS->InstallMultipleProtocolInterfaces (
++                        &ImageHandle,
++                        &gEdkiiIoMmuProtocolGuid,
++                        &mAppleDartIoMmuProtocol,
++                        NULL
++                        );
++        DEBUG((DEBUG_ERROR, "GLASSPAIN DART: IoMmu protocol install: %r\n", InstallStatus));
++
++        // Arm the fault poller (500ms) so any translated-DART fault prints its faulting IOVA.
++        InstallStatus = gBS->CreateEvent(EVT_TIMER | EVT_NOTIFY_SIGNAL, TPL_CALLBACK, DartErrPoll, NULL, &mDartErrEvent);
++        if (!EFI_ERROR(InstallStatus)) {
++            gBS->SetTimer(mDartErrEvent, TimerPeriodic, 5000000);   // 500ms, in 100ns units
++            DEBUG((DEBUG_ERROR, "GLASSPAIN DART: fault poller armed over %u translated DART(s)\n", (UINT32)mNumTranslatedDarts));
++        }
++    } else {
++        DEBUG((DEBUG_ERROR, "GLASSPAIN DART: no DART translated -- IoMmu protocol NOT installed\n"));
+     }
+     DEBUG((DEBUG_INFO, "All done\n"));
+     return EFI_SUCCESS;
+diff --git a/Silicon/Apple/AppleSiliconPkg/Drivers/AppleSpiHidDxe/AppleSpiHid.h b/Silicon/Apple/AppleSiliconPkg/Drivers/AppleSpiHidDxe/AppleSpiHid.h
+new file mode 100644
+index 0000000..c51fd39
+--- /dev/null
++++ b/Silicon/Apple/AppleSiliconPkg/Drivers/AppleSpiHidDxe/AppleSpiHid.h
+@@ -0,0 +1,327 @@
++/**
++ * Copyright (c) 2026, Glasspain / AppleWOA authors.
++ *
++ * Module Name:
++ *     AppleSpiHid.h
++ *
++ * Abstract:
++ *     Register map + device context for the Apple SPI-HID internal keyboard/trackpad
++ *     transport on Apple silicon (T6000 / j316s). Ported from the Asahi Linux drivers
++ *     drivers/spi/spi-apple.c and drivers/hid/spi-hid/spi-hid-apple-*.c.
++ *
++ * Environment:
++ *     UEFI DXE (Driver Execution Environment).
++ *
++ * License:
++ *     SPDX-License-Identifier: (BSD-2-Clause-Patent OR MIT) AND GPL-2.0
++ *
++ *     Register/protocol facts derived from the Asahi Linux drivers:
++ *     Copyright (C) The Asahi Linux Contributors.
++ *     drivers/spi/spi-apple.c, drivers/hid/spi-hid/spi-hid-apple-*.c
++*/
++
++#ifndef APPLE_SPI_HID_H
++#define APPLE_SPI_HID_H
++
++#include <Uefi.h>
++
++//
++// -------------------------------------------------------------------------
++// apple,spi controller register map (spi-apple.c). 32-bit MMIO, little-endian.
++// The internal keyboard/trackpad live on spi3 @ 0x3_9b10c000 (size 0x4000) on
++// j316s/T6000; clkref is a fixed 24 MHz source, gated by PMGR domain ps_spi3.
++// -------------------------------------------------------------------------
++//
++
++#define APPLE_SPI_CTRL              0x000
++#define   APPLE_SPI_CTRL_RUN          BIT0
++#define   APPLE_SPI_CTRL_TX_RESET     BIT2
++#define   APPLE_SPI_CTRL_RX_RESET     BIT3
++
++#define APPLE_SPI_CFG              0x004
++#define   APPLE_SPI_CFG_CPHA          BIT1
++#define   APPLE_SPI_CFG_CPOL          BIT2
++#define   APPLE_SPI_CFG_MODE_SHIFT    5           // GENMASK(6,5): 0=polled 1=irq 2=dma
++#define   APPLE_SPI_CFG_MODE_MASK     (0x3 << 5)
++#define     APPLE_SPI_CFG_MODE_POLLED 0
++#define     APPLE_SPI_CFG_MODE_IRQ    1
++#define   APPLE_SPI_CFG_IE_RXCOMPLETE BIT7
++#define   APPLE_SPI_CFG_IE_TXRXTHRESH BIT8
++#define   APPLE_SPI_CFG_LSB_FIRST     BIT13
++#define   APPLE_SPI_CFG_WORD_SIZE_SHIFT 15        // GENMASK(16,15): 0=8b 1=16b 2=32b
++#define   APPLE_SPI_CFG_WORD_SIZE_MASK  (0x3 << 15)
++#define     APPLE_SPI_CFG_WORD_SIZE_8B  0
++#define   APPLE_SPI_CFG_FIFO_THRESH_SHIFT 17      // GENMASK(18,17): 0=8b 1=4b 2=1b
++#define   APPLE_SPI_CFG_FIFO_THRESH_MASK  (0x3 << 17)
++#define     APPLE_SPI_CFG_FIFO_THRESH_8B  0
++#define   APPLE_SPI_CFG_IE_TXCOMPLETE BIT21
++
++#define APPLE_SPI_STATUS           0x008
++#define   APPLE_SPI_STATUS_RXCOMPLETE BIT0
++#define   APPLE_SPI_STATUS_TXRXTHRESH BIT1
++#define   APPLE_SPI_STATUS_TXCOMPLETE BIT2
++
++#define APPLE_SPI_PIN              0x00c
++#define   APPLE_SPI_PIN_KEEP_MOSI     BIT0
++#define   APPLE_SPI_PIN_CS            BIT1        // 1 = CS high/inactive, 0 = CS low/active
++
++#define APPLE_SPI_TXDATA           0x010
++#define APPLE_SPI_RXDATA           0x020
++#define APPLE_SPI_CLKDIV           0x030         // max 0x7ff; div = DIV_ROUND_UP(clk, speed)
++#define   APPLE_SPI_CLKDIV_MAX        0x7ff
++#define APPLE_SPI_RXCNT            0x034
++#define APPLE_SPI_WORD_DELAY       0x038
++#define APPLE_SPI_TXCNT            0x04c
++
++#define APPLE_SPI_FIFOSTAT         0x10c
++#define   APPLE_SPI_FIFOSTAT_TXFULL   BIT4
++#define   APPLE_SPI_FIFOSTAT_LEVEL_TX_SHIFT 8    // GENMASK(15,8)
++#define   APPLE_SPI_FIFOSTAT_LEVEL_TX_MASK  (0xff << 8)
++#define   APPLE_SPI_FIFOSTAT_RXEMPTY  BIT20
++#define   APPLE_SPI_FIFOSTAT_LEVEL_RX_SHIFT 24   // GENMASK(31,24)
++#define   APPLE_SPI_FIFOSTAT_LEVEL_RX_MASK  (0xffU << 24)
++
++#define APPLE_SPI_IE_XFER          0x130
++#define APPLE_SPI_IF_XFER          0x134
++#define   APPLE_SPI_XFER_RXCOMPLETE   BIT0
++#define   APPLE_SPI_XFER_TXCOMPLETE   BIT1
++
++#define APPLE_SPI_IE_FIFO          0x138
++#define APPLE_SPI_IF_FIFO          0x13c
++#define   APPLE_SPI_FIFO_RXTHRESH     BIT4
++#define   APPLE_SPI_FIFO_TXTHRESH     BIT5
++#define   APPLE_SPI_FIFO_RXFULL       BIT8
++#define   APPLE_SPI_FIFO_TXEMPTY      BIT9
++#define   APPLE_SPI_FIFO_RXUNDERRUN   BIT16
++#define   APPLE_SPI_FIFO_TXOVERFLOW   BIT17
++
++#define APPLE_SPI_SHIFTCFG         0x150
++#define   APPLE_SPI_SHIFTCFG_CLK_ENABLE   BIT0
++#define   APPLE_SPI_SHIFTCFG_CS_ENABLE    BIT1
++#define   APPLE_SPI_SHIFTCFG_AND_CLK_DATA BIT8
++#define   APPLE_SPI_SHIFTCFG_CS_AS_DATA   BIT9
++#define   APPLE_SPI_SHIFTCFG_TX_ENABLE    BIT10
++#define   APPLE_SPI_SHIFTCFG_RX_ENABLE    BIT11
++#define   APPLE_SPI_SHIFTCFG_BITS_SHIFT   16      // GENMASK(21,16)
++#define   APPLE_SPI_SHIFTCFG_BITS_MASK    (0x3f << 16)
++#define   APPLE_SPI_SHIFTCFG_OVERRIDE_CS  BIT24
++
++#define APPLE_SPI_PINCFG           0x154
++#define   APPLE_SPI_PINCFG_KEEP_CLK     BIT0
++#define   APPLE_SPI_PINCFG_KEEP_CS      BIT1
++#define   APPLE_SPI_PINCFG_KEEP_MOSI    BIT2
++#define   APPLE_SPI_PINCFG_CLK_IDLE_VAL BIT8
++#define   APPLE_SPI_PINCFG_CS_IDLE_VAL  BIT9
++#define   APPLE_SPI_PINCFG_MOSI_IDLE_VAL BIT10
++
++#define APPLE_SPI_DELAY_PRE        0x160
++#define APPLE_SPI_DELAY_POST       0x168
++#define   APPLE_SPI_DELAY_ENABLE      BIT0
++#define   APPLE_SPI_DELAY_NO_INTERBYTE BIT1
++#define   APPLE_SPI_DELAY_SET_SCK     BIT4
++#define   APPLE_SPI_DELAY_SET_MOSI    BIT6
++#define   APPLE_SPI_DELAY_SCK_VAL     BIT8
++#define   APPLE_SPI_DELAY_MOSI_VAL    BIT12
++
++#define APPLE_SPI_FIFO_DEPTH       16
++#define APPLE_SPI_TIMEOUT_US       200000        // 200 ms, matches TIMEOUT_MS in Linux
++
++//
++// Clocking for the HID transport: clkref = 24 MHz, HID runs at 8 MHz -> CLKDIV = 3.
++// SPI mode 0 (CPOL=0, CPHA=0), 8-bit words, MSB first.
++//
++#define APPLE_SPI_HID_CLKREF_HZ    24000000
++#define APPLE_SPI_HID_SPEED_HZ     8000000
++#define APPLE_SPI_HID_WORD_BITS    8
++
++//
++// Software chip-select timing (from the j316 spi3/hid-transport DT node), microseconds.
++//
++#define APPLE_SPI_CS_SETUP_US      65
++#define APPLE_SPI_CS_HOLD_US       65
++#define APPLE_SPI_CS_INACTIVE_US   250
++#define APPLE_SPI_RW_CHG_DELAY_US  200            // gap between the write and the status read
++
++//
++// -------------------------------------------------------------------------
++// SPI-HID transport packet layer (spi-hid-apple-core.c).
++// -------------------------------------------------------------------------
++//
++#define SPIHID_PACKET_SIZE         256
++#define SPIHID_READ_PACKET         0x20
++#define SPIHID_WRITE_PACKET        0x40
++#define SPIHID_MAX_INPUT_REPORT    0x800
++#define SPIHID_DESC_MAX            512
++
++#pragma pack(1)
++//
++// 256-byte on-wire packet. crc16 is CRC-16/ARC over the first 254 bytes.
++//
++typedef struct {
++  UINT8   Flags;        // SPIHID_READ_PACKET (0x20) / SPIHID_WRITE_PACKET (0x40)
++  UINT8   Device;       // 0 = mgmt/status, 1 = keyboard, 2 = trackpad
++  UINT16  Offset;       // le16 fragment offset
++  UINT16  Remaining;    // le16 bytes still to come after this fragment
++  UINT16  Length;       // le16 payload length in this fragment
++  UINT8   Data[246];
++  UINT16  Crc16;        // CRC-16/ARC of bytes [0..253]
++} SPIHID_TRANSFER_PACKET;
++
++//
++// Inner message header carried at the start of Data[] for request/response messages.
++//
++typedef struct {
++  UINT8   Unknown0;
++  UINT8   Unknown1;
++  UINT8   Unknown2;
++  UINT8   Id;
++  UINT16  ResponseLength; // le16
++  UINT16  Length;         // le16
++} SPIHID_MSG_HDR;
++#pragma pack()
++
++//
++// Boot / status magic bytes.
++//
++#define SPIHID_BOOTED_A0           0xa0    // {a0 80 00 00} = device booted
++#define SPIHID_STATUS_OK_0         0xac    // {ac 27 68 d5} = write accepted
++#define SPIHID_STATUS_OK_1         0x27
++#define SPIHID_STATUS_OK_2         0x68
++#define SPIHID_STATUS_OK_3         0xd5
++
++//
++// GPIO lines -- CONFIRMED from the live ADT + host experiment (x86 msg 97/98):
++//   spien = AP  gpio0    pin 194 (reset/enable, output; from ipd/function-spi_en=132:GPIO(0xc2,..))
++//   irq   = nub nub-gpio0 pin 6  (data-ready, level; from ipd/interrupts=[6,..], parent=nub-gpio0)
++//   cs    = AP  gpio0    pin 55  (SPI chip-select; from function-spi_cs0=132:GPIO(0x37,..))
++// Confirmed bases: gpio0(AP)=0x39B028000, nub-gpio0=0x2921F0000.
++//
++#define SPIHID_SPIEN_GPIO_PIN      194
++#define SPIHID_IRQ_GPIO_PIN        6
++#define SPIHID_CS_GPIO_PIN         55
++
++//
++// Apple pinctrl per-pin register: reg = base + pin*4. bit0=DATA, bits[3:1]=MODE (1=output),
++// bits[6:5]=PERIPHERAL function select.
++//
++#define APPLE_GPIO_DATA            BIT0
++#define APPLE_GPIO_MODE_MASK       (0x7u << 1)
++#define APPLE_GPIO_MODE_OUT        (0x1u << 1)
++
++//
++// SPI-HID transport framing gotchas (x86 host-validated, msg 98):
++//   - a READ returns 16 leading turnaround (zero) bytes before the real packet.
++//   - a WRITE must be preceded by 16 dummy bytes before the 256-byte packet.
++// So every on-wire transfer is 16 + 256 = 272 bytes.
++//
++#define SPIHID_LEADIN_BYTES        16
++#define SPIHID_WIRE_BYTES          (SPIHID_LEADIN_BYTES + SPIHID_PACKET_SIZE)  // 272 (write: leadin+packet)
++//
++// A read clocks a bit more than a packet and SCANS for the first non-zero byte as the packet
++// start (the turnaround length is not fixed; the validated host script reads 300 and scans).
++//
++#define SPIHID_READ_WIRE_BYTES     300
++
++//
++// Device context.
++//
++typedef struct {
++  UINT64  SpiBase;       // MMIO base of the apple,spi controller (spi3)
++  UINT64  SpiSize;       // reg[0] size
++  UINT64  PinctrlApBase; // AP pinctrl block base (for spien)
++  UINT64  PinctrlNubBase;// nub pinctrl block base (for data-ready)
++  BOOLEAN Powered;       // set in Phase 1 after pmgr-enable + a safe CTRL read (NOT probed in Phase 0)
++  UINT8   MsgId;         // incrementing request message id (rolls over at 255)
++} APPLE_SPI_HID_DEV;
++
++//
++// -------------------------------------------------------------------------
++// SpiController.c -- register-level apple,spi transport (ported from Asahi
++// spi-apple.c). ALL of these touch the SPI controller's own MMIO and are only
++// safe once the ps_spi3 power domain is ON (see AppleSpiHidDxe.c file header).
++// -------------------------------------------------------------------------
++//
++
++//
++// apple_spi_init: bring the controller to a known idle, software-CS, 8-bit,
++// polled-capable state. Verbatim order from apple_spi_init(): PIN=CS(inactive);
++// SHIFTCFG clear OVERRIDE_CS; PINCFG clear CS_IDLE_VAL + set KEEP_CS; CTRL =
++// RX_RESET|TX_RESET (left set -- the source does NOT clear it); CFG = FIFO_THRESH_8B
++// | MODE_IRQ | WORD_SIZE_8B; IE_FIFO=0; IE_XFER=0; DELAY_PRE=0; DELAY_POST=0.
++//
++VOID SpiInit (IN UINT64 Base);
++
++//
++// Software chip-select. Assert = drive CS active/LOW (clear PIN.CS);
++// Deassert = CS inactive/HIGH (set PIN.CS).
++//
++VOID SpiSetCs (IN UINT64 Base, IN BOOLEAN Assert);
++
++//
++// DEBUG-dump the controller status registers with a caller tag. Reads only --
++// still requires power ON to be fault-free.
++//
++VOID SpiDumpRegs (IN UINT64 Base, IN CONST CHAR8 *Tag);
++
++//
++// Single polled full-duplex transfer of Len bytes within one software-CS-low window.
++// TxBuf may be NULL (clocks out zeros); RxBuf may be NULL (discards MISO). Uses
++// SHIFTCFG.OVERRIDE_CS + PIN.CS software chip-select (x86 host-validated). Returns
++// EFI_SUCCESS or EFI_TIMEOUT.
++//
++EFI_STATUS SpiTransfer (IN UINT64 Base, IN CONST UINT8 *TxBuf, OUT UINT8 *RxBuf, IN UINTN Len);
++
++//
++// -------------------------------------------------------------------------
++// Gpio.c -- direct Apple pinctrl MMIO (the in-tree EMBEDDED_GPIO protocol has
++// RMW/readback bugs, so we drive the per-pin register ourselves).
++// -------------------------------------------------------------------------
++//
++VOID    GpioSetOutput (IN UINT64 Base, IN UINT32 Pin, IN BOOLEAN High);
++BOOLEAN GpioGetData   (IN UINT64 Base, IN UINT32 Pin);
++
++//
++// -------------------------------------------------------------------------
++// SpiHidTransport.c -- the 256-byte SPI-HID packet layer.
++// -------------------------------------------------------------------------
++//
++
++// CRC-16/ARC (poly 0xA001 reflected, init 0) -- the transport's packet + message CRC.
++UINT16 Crc16Arc (IN CONST UINT8 *Buf, IN UINTN Len);
++
++// Drive the spien reset pulse (HIGH/5ms/LOW/5ms/HIGH/50ms) then poll data-ready.
++// Returns EFI_SUCCESS if data-ready asserts (goes low) within the timeout.
++EFI_STATUS SpiHidPowerOn (IN APPLE_SPI_HID_DEV *Dev);
++
++// Read one packet: clock SPIHID_READ_WIRE_BYTES, SCAN for the first non-zero byte as the
++// packet start, validate the packet CRC, and copy the 256-byte packet into *Packet.
++// Returns EFI_SUCCESS / EFI_CRC_ERROR / EFI_NO_RESPONSE (all-zero) / EFI_TIMEOUT.
++EFI_STATUS SpiHidReadPacket (IN APPLE_SPI_HID_DEV *Dev, OUT SPIHID_TRANSFER_PACKET *Packet);
++
++// TRUE if the data-ready line (nub pin 6) is asserted (active-low => reads 0).
++BOOLEAN SpiHidDataReady (IN APPLE_SPI_HID_DEV *Dev);
++
++// Send a request message: build the 256-byte flags=0x40 packet (msg header
++// [U0,U1,U2,msgid, RspLen(2LE), 0,0] + msg CRC), prepend the 16-byte write lead-in, and
++// clock the 272-byte transfer. Increments Dev->MsgId.
++EFI_STATUS SpiHidRequest (
++  IN APPLE_SPI_HID_DEV *Dev, IN UINT8 DeviceId,
++  IN UINT8 U0, IN UINT8 U1, IN UINT8 U2, IN UINT16 RspLen
++  );
++
++// Drain up to MaxPackets response packets that arrive within TimeoutMs, logging each.
++// Used after a request to pull the (possibly multi-packet) response.
++VOID SpiHidDrain (IN APPLE_SPI_HID_DEV *Dev, IN UINTN TimeoutMs, IN UINTN MaxPackets, IN CONST CHAR8 *Tag);
++
++// Phase 3: run the init handshake (device-info / iface-info / hid-desc) then poll for
++// keyboard/trackpad input reports for PollMs, logging any that arrive.
++VOID SpiHidInitAndPoll (IN APPLE_SPI_HID_DEV *Dev, IN UINTN PollMs);
++
++// The init handshake alone (no poll) -- used by Phase 4. NO status-read (it jams requests).
++VOID SpiHidHandshake (IN APPLE_SPI_HID_DEV *Dev);
++
++// Phase 4 (Keyboard.c): install SimpleTextIn(Ex) + DevicePath + ConIn entry + the 20ms
++// poll timer that decodes dev=1 reports into EFI keys. Call after PowerOn + Handshake.
++EFI_STATUS SpiHidKeyboardInstall (IN APPLE_SPI_HID_DEV *Dev);
++
++#endif /* APPLE_SPI_HID_H */
+diff --git a/Silicon/Apple/AppleSiliconPkg/Drivers/AppleSpiHidDxe/AppleSpiHidDxe.c b/Silicon/Apple/AppleSiliconPkg/Drivers/AppleSpiHidDxe/AppleSpiHidDxe.c
+new file mode 100644
+index 0000000..31b77c7
+--- /dev/null
++++ b/Silicon/Apple/AppleSiliconPkg/Drivers/AppleSpiHidDxe/AppleSpiHidDxe.c
+@@ -0,0 +1,460 @@
++/**
++ * Copyright (c) 2026, Glasspain / AppleWOA authors.
++ *
++ * Module Name:
++ *     AppleSpiHidDxe.c
++ *
++ * Abstract:
++ *     Apple SPI-HID internal keyboard/trackpad driver for Apple silicon (T6000 / j316s).
++ *     Ported from the Asahi Linux spi-apple + spi-hid-apple drivers. Pure polled model:
++ *     a periodic timer drives a software-CS SPI transfer, no AIC/vGIC interrupt wiring
++ *     (unproven under the m1n1 HV + emulated vGIC).
++ *
++ *     PHASE 0 (this file, first cut): a fault-proof, ADT-ONLY discovery pass cloned from
++ *     AppleUsbTypeCBringupDxe. At EndOfDxe it resolves the internal-HID SPI controller's
++ *     ADT node + reg[0] base/size, and the two pinctrl block bases, and DEBUG-prints them.
++ *     It touches ZERO device MMIO on purpose:
++ *
++ *       Reading the SPI controller's own registers to "sanity check" it is NOT safe on
++ *       Apple Silicon. If iBoot left the ps_spi3 PMGR power domain gated, the first
++ *       MmioRead32 does not return a benign 0xffffffff (that is a PCIe/x86-ism) -- it
++ *       raises a synchronous external abort (ESR EC=0x25, EA=1) or stalls the fabric,
++ *       i.e. it faults the firmware in exactly the case it was meant to diagnose. m1n1
++ *       and Asahi therefore ALWAYS pmgr-enable a block before the first access. So the
++ *       power state + register sanity move to Phase 1, which pmgr-enables the domain
++ *       (idempotent whether or not iBoot already did) and only THEN reads CTRL/FIFOSTAT.
++ *
++ *     Everything Phase 0 reads is the relocated ADT in mapped DXE memory (via AppleDTLib),
++ *     so it cannot fault. Its job is to hand Phase 1 the confirmed node name, MMIO base,
++ *     and GPIO block bases from one boot log.
++ *
++ * Environment:
++ *     UEFI DXE (Driver Execution Environment).
++ *
++ * License:
++ *     SPDX-License-Identifier: (BSD-2-Clause-Patent OR MIT) AND GPL-2.0
++ *
++ *     Register/protocol facts derived from the Asahi Linux drivers:
++ *     Copyright (C) The Asahi Linux Contributors.
++ *     Driver skeleton modeled on AppleUsbTypeCBringupDxe (AppleWOA authors).
++*/
++
++#include <PiDxe.h>
++#include <Uefi.h>
++#include <Library/BaseLib.h>
++#include <Library/BaseMemoryLib.h>
++#include <Library/DebugLib.h>
++#include <Library/IoLib.h>
++#include <Library/MemoryAllocationLib.h>
++#include <Library/UefiBootServicesTableLib.h>
++#include <Library/UefiLib.h>
++#include <Library/PrintLib.h>
++#include <Library/PcdLib.h>
++#include <Library/TimerLib.h>
++#include <Library/AppleDTLib.h>
++
++#include "AppleSpiHid.h"
++
++//
++// GLASSPAIN Phase gate. When 0 (default), the driver is the fault-proof Phase 0: pure
++// ADT discovery, ZERO device MMIO -- safe to have in the tree's normal build regardless
++// of the ps_spi3 power state. When 1, it additionally runs the Phase 1 device-MMIO path
++// (SpiInit + register readback + software-CS toggle). Phase 1 touches the SPI controller's
++// own registers, which faults if ps_spi3 is power-gated, so it is ONLY enabled for a test
++// build shipped AFTER the x86 host has guaranteed spi3 power (pmgr-enable, msg 96/97).
++//
++#ifndef SPIHID_ENABLE_PHASE1
++#define SPIHID_ENABLE_PHASE1  0
++#endif
++//
++// Phase 2 additionally drives the spien reset pulse (GPIO writes) + reads the boot packet.
++// It implies the Phase 1 SpiInit/dump. Same power precondition. Default 0.
++//
++#ifndef SPIHID_ENABLE_PHASE2
++#define SPIHID_ENABLE_PHASE2  0
++#endif
++//
++// Phase 3 = the full HID bring-up: reset + boot packet (as Phase 2) + the init handshake
++// (device-info/iface-info/hid-desc) + an input-report poll. Default 0.
++//
++#ifndef SPIHID_ENABLE_PHASE3
++#define SPIHID_ENABLE_PHASE3  0
++#endif
++//
++// Phase 4 = PRODUCTION keyboard: reset + handshake, then install SimpleTextIn(Ex)/ConIn +
++// a 20ms decode timer (Keyboard.c). No blocking poll. Default 0.
++//
++#ifndef SPIHID_ENABLE_PHASE4
++#define SPIHID_ENABLE_PHASE4  0
++#endif
++
++#define SPIHID_ANY_DEVICE_MMIO  (SPIHID_ENABLE_PHASE1 || SPIHID_ENABLE_PHASE2 || SPIHID_ENABLE_PHASE3 || SPIHID_ENABLE_PHASE4)
++
++//
++// Module-global device context. Single instance (there is one internal keyboard/trackpad
++// SPI transport on the machine).
++//
++STATIC APPLE_SPI_HID_DEV  mSpiHid;
++
++//
++// The exact Apple ADT node name for the internal-HID SPI controller is our #1 unverified
++// unknown -- dt_get() searches by the ADT 'name' property, which is NOT the Asahi FDT name.
++// Try the most-likely names in order and log which one hit so a live dump can pin it down.
++//
++STATIC CONST CHAR8 *mSpiNodeCandidates[] = {
++  "spi3",
++  "spi-hid-transport",
++  "hid-transport",
++  "aop-spi",
++  "spi",
++};
++
++//
++// A real leaf device node carries a "reg" property; container / AOP / bus nodes do not.
++// Guarding on it before dt_node_reg (a) lets a generic candidate name that resolves to a
++// container be skipped so we keep trying more specific names, and (b) keeps dt_node_reg --
++// and its parent-chain #address-cells walk -- off malformed nodes. This mirrors how the
++// proven AppleUsbTypeCBringupDxe only ever hands dt_node_reg known reg-bearing names.
++// Returns TRUE and fills *Base/*Size only for a node that both has "reg" and translates to
++// a non-zero base. Never reads device MMIO.
++//
++STATIC
++BOOLEAN
++TryNodeReg (
++  IN  dt_node_t  *Node,
++  OUT UINT64     *Base,
++  OUT UINT64     *Size
++  )
++{
++  UINTN   PropLen;
++  UINT64  RegBase;
++  UINT64  RegSize;
++
++  PropLen = 0;
++  if (dt_node_prop (Node, "reg", &PropLen) == NULL) {
++    return FALSE;   // container / non-device node
++  }
++
++  RegBase = 0;
++  RegSize = 0;
++  if ((dt_node_reg (Node, 0, &RegBase, &RegSize) != 0) || (RegBase == 0)) {
++    return FALSE;   // reg present but did not translate to a base
++  }
++
++  *Base = RegBase;
++  *Size = RegSize;
++  return TRUE;
++}
++
++//
++// Resolve the SPI controller ADT node + reg[0]. Returns NULL if no candidate name resolves
++// to a reg-bearing device node. On success, fills *Base/*Size and reports which name matched.
++//
++STATIC
++dt_node_t *
++ResolveSpiNode (
++  OUT UINT64       *Base,
++  OUT UINT64       *Size,
++  OUT CONST CHAR8  **MatchedName
++  )
++{
++  dt_node_t  *Node;
++  UINT64      RegBase;
++  UINT64      RegSize;
++  UINTN       Index;
++
++  for (Index = 0; Index < ARRAY_SIZE (mSpiNodeCandidates); Index++) {
++    Node = dt_get (mSpiNodeCandidates[Index]);
++    if (Node == NULL) {
++      DEBUG ((DEBUG_INFO, "AppleSpiHidDxe: ADT node '%a' absent\n", mSpiNodeCandidates[Index]));
++      continue;
++    }
++
++    RegBase = 0;
++    RegSize = 0;
++    if (!TryNodeReg (Node, &RegBase, &RegSize)) {
++      DEBUG ((
++        DEBUG_INFO,
++        "AppleSpiHidDxe: ADT node '%a' found but is not a reg-bearing device, skipping\n",
++        mSpiNodeCandidates[Index]
++        ));
++      continue;
++    }
++
++    DEBUG ((
++      DEBUG_INFO,
++      "AppleSpiHidDxe: ADT node '%a' FOUND, reg[0] base=0x%llx size=0x%llx\n",
++      mSpiNodeCandidates[Index], RegBase, RegSize
++      ));
++
++    *Base        = RegBase;
++    *Size        = RegSize;
++    *MatchedName = mSpiNodeCandidates[Index];
++    return Node;
++  }
++
++  return NULL;
++}
++
++//
++// Optional intel: try to resolve the two pinctrl blocks we will need later (spien on AP,
++// data-ready on nub). Non-fatal in Phase 0 -- just log whatever we can find so a live dump
++// tells us the real names/bases. These names, too, are unconfirmed guesses. ADT reads only.
++//
++STATIC
++VOID
++ProbePinctrlBases (
++  VOID
++  )
++{
++  STATIC CONST CHAR8 *ApNames[]  = { "gpio0", "gpio", "pinctrl_ap" };
++  // GLASSPAIN: Phase 0 hardware dump (x86 msg 95) showed the real nub pinctrl node is
++  // "nub-gpio0" (with the "0" suffix) -- my earlier {nub-gpio,pinctrl_nub,...} all missed
++  // it. gpio0 (AP) resolved @ 0x39B028000. Others present: aop-gpio0, smc-gpio.
++  STATIC CONST CHAR8 *NubNames[] = { "nub-gpio0", "nub-gpio", "pinctrl_nub", "aop-gpio0" };
++  dt_node_t          *Node;
++  UINT64              Base;
++  UINT64              Size;
++  UINTN               Index;
++
++  mSpiHid.PinctrlApBase  = 0;
++  mSpiHid.PinctrlNubBase = 0;
++
++  for (Index = 0; Index < ARRAY_SIZE (ApNames); Index++) {
++    Node = dt_get (ApNames[Index]);
++    if (Node == NULL) {
++      continue;
++    }
++    Base = 0;
++    Size = 0;
++    if (TryNodeReg (Node, &Base, &Size)) {
++      DEBUG ((DEBUG_INFO, "AppleSpiHidDxe: AP pinctrl '%a' base=0x%llx size=0x%llx\n", ApNames[Index], Base, Size));
++      if (mSpiHid.PinctrlApBase == 0) {
++        mSpiHid.PinctrlApBase = Base;
++      }
++    }
++  }
++
++  for (Index = 0; Index < ARRAY_SIZE (NubNames); Index++) {
++    Node = dt_get (NubNames[Index]);
++    if (Node == NULL) {
++      continue;
++    }
++    Base = 0;
++    Size = 0;
++    if (TryNodeReg (Node, &Base, &Size)) {
++      DEBUG ((DEBUG_INFO, "AppleSpiHidDxe: nub pinctrl '%a' base=0x%llx size=0x%llx\n", NubNames[Index], Base, Size));
++      if (mSpiHid.PinctrlNubBase == 0) {
++        mSpiHid.PinctrlNubBase = Base;
++      }
++    }
++  }
++}
++
++//
++// EndOfDxe callback -- run after the ADT HOB is up and AppleDTLib can resolve nodes,
++// same phase the USB-C bringup uses. ADT-only: no device MMIO (see file header).
++//
++VOID
++EFIAPI
++AppleSpiHidDxeCallback (
++  IN EFI_EVENT  Event,
++  IN VOID       *Context
++  )
++{
++  dt_node_t    *SpiNode;
++  UINT64        Base;
++  UINT64        Size;
++  CONST CHAR8  *MatchedName;
++
++  gBS->CloseEvent (Event);
++
++  DEBUG ((DEBUG_INFO, "GLASSPAIN SPI-HID Phase0 (ADT discovery, no device MMIO): callback started\n"));
++
++  Base        = 0;
++  Size        = 0;
++  MatchedName = NULL;
++  SpiNode     = ResolveSpiNode (&Base, &Size, &MatchedName);
++
++  //
++  // Pinctrl probe is independent of the SPI node -- do it either way so the log carries the
++  // GPIO block bases even if the SPI node name still needs a dump.
++  //
++  ProbePinctrlBases ();
++
++  if (SpiNode == NULL) {
++    DEBUG ((DEBUG_ERROR,
++      "GLASSPAIN SPI-HID Phase0: NO SPI controller ADT node matched any candidate. Need a live "
++      "/arm-io dump to learn the real node name for the internal-HID SPI. ap_pinctrl=0x%llx "
++      "nub_pinctrl=0x%llx\n",
++      mSpiHid.PinctrlApBase, mSpiHid.PinctrlNubBase));
++    return;
++  }
++
++  mSpiHid.SpiBase = Base;
++  mSpiHid.SpiSize = Size;
++
++  DEBUG ((DEBUG_INFO,
++    "GLASSPAIN SPI-HID Phase0: DONE. spiNode='%a' base=0x%llx size=0x%llx ap_pinctrl=0x%llx "
++    "nub_pinctrl=0x%llx\n",
++    MatchedName, mSpiHid.SpiBase, mSpiHid.SpiSize, mSpiHid.PinctrlApBase, mSpiHid.PinctrlNubBase));
++
++  //
++  // NB: ps_spi3 power state is deliberately NOT probed here -- reading a gated Apple MMIO
++  // block can fault the firmware (see file header). Phase 1 will pmgr-enable the domain and
++  // then safely read CTRL/FIFOSTAT.
++  //
++  DEBUG ((DEBUG_INFO,
++    "GLASSPAIN SPI-HID Phase0: power/register sanity deferred to Phase 1 (pmgr-enable then read).\n"));
++
++#if SPIHID_ANY_DEVICE_MMIO
++  //
++  // ---- PHASE 1/2: device-MMIO bring-up ----
++  // PRECONDITION: the ps_spi3 power domain MUST be ON before this runs (guaranteed by the
++  // x86 host pmgr-enabling /arm-io/spi3 before this guest boots -- same persistence model as
++  // the USB PHY host bringup). If power is off the first MmioRead32 faults; that is why this
++  // whole block is compile-gated OFF by default and only enabled for a build shipped after
++  // power is confirmed. spi3 base resolved above (mSpiHid.SpiBase != 0 guaranteed here).
++  //
++  DEBUG ((DEBUG_INFO, "GLASSPAIN SPI-HID: device-MMIO bring-up begin (ps_spi3 powered by host)\n"));
++
++  //
++  // pre-init dump = the register cross-check against the x86 host reads (iBoot's config). This
++  // is the only place we read the raw controller state before touching it.
++  //
++  SpiDumpRegs (mSpiHid.SpiBase, "pre-init");
++  mSpiHid.Powered = TRUE;
++
++ #if SPIHID_ENABLE_PHASE1
++  //
++  // Phase 1 (register-level test ONLY): SpiInit + a software-CS toggle proof. NB SpiInit
++  // rewrites PINCFG, which diverges from iBoot's config and breaks the HID read path -- so it
++  // is used ONLY in this isolated register test, NEVER before a real HID transfer (Phase 2/3
++  // deliberately use iBoot's config, matching the x86 host-validated scripts).
++  //
++  SpiInit (mSpiHid.SpiBase);
++  SpiDumpRegs (mSpiHid.SpiBase, "post-init");
++  SpiSetCs (mSpiHid.SpiBase, FALSE);   // deassert (CS high)
++  DEBUG ((DEBUG_INFO, "GLASSPAIN SPI-HID Phase1: CS deasserted, PIN=0x%08x (expect CS bit SET)\n",
++    MmioRead32 ((UINTN)mSpiHid.SpiBase + APPLE_SPI_PIN)));
++  SpiSetCs (mSpiHid.SpiBase, TRUE);    // assert (CS low)
++  DEBUG ((DEBUG_INFO, "GLASSPAIN SPI-HID Phase1: CS asserted, PIN=0x%08x (expect CS bit CLEAR)\n",
++    MmioRead32 ((UINTN)mSpiHid.SpiBase + APPLE_SPI_PIN)));
++  SpiSetCs (mSpiHid.SpiBase, FALSE);   // leave idle
++  DEBUG ((DEBUG_INFO, "GLASSPAIN SPI-HID Phase1: done (SpiInit + CS toggle).\n"));
++ #endif
++
++ #if SPIHID_ENABLE_PHASE2 || SPIHID_ENABLE_PHASE3 || SPIHID_ENABLE_PHASE4
++  //
++  // Phase 2/3/4: drive the spien reset pulse, wait for data-ready, then read the boot packet
++  // {a0 80 00 00} -- reproducing the x86 host result inside the firmware, using iBoot's spi3
++  // config (NO SpiInit). Phase 3 then runs the init handshake + input poll; Phase 4 installs
++  // the production keyboard.
++  //
++  {
++    EFI_STATUS              PwrStatus;
++    EFI_STATUS              RdStatus;
++    SPIHID_TRANSFER_PACKET  BootPkt;
++
++    ZeroMem (&BootPkt, sizeof (BootPkt));
++
++    DEBUG ((DEBUG_INFO,
++      "GLASSPAIN SPI-HID Phase2: ap_pinctrl=0x%llx nub_pinctrl=0x%llx (spien pin %d, data-ready pin %d)\n",
++      mSpiHid.PinctrlApBase, mSpiHid.PinctrlNubBase, SPIHID_SPIEN_GPIO_PIN, SPIHID_IRQ_GPIO_PIN));
++
++    PwrStatus = SpiHidPowerOn (&mSpiHid);
++    DEBUG ((DEBUG_INFO, "GLASSPAIN SPI-HID Phase2: SpiHidPowerOn -> %r\n", PwrStatus));
++
++    //
++    // Hunt for the boot marker across up to 8 queued packets -- control/housekeeping packets
++    // can sit AHEAD of it in the device queue, so checking only the first read misses it
++    // (x86 msg 112: "boot marker NOT matched" while real packets flowed). Accept {a0 80}
++    // either at Data[0] (raw short marker, as the e40fad68 run decoded it) or at Data[8]
++    // (payload position after an 8-byte msg header).
++    //
++    {
++      UINTN    Hunt;
++      BOOLEAN  Matched = FALSE;
++
++      for (Hunt = 0; Hunt < 8; Hunt++) {
++        RdStatus = SpiHidReadPacket (&mSpiHid, &BootPkt);
++        DEBUG ((DEBUG_INFO,
++          "GLASSPAIN SPI-HID Phase2: read[%u] -> %r  flags=0x%02x dev=0x%02x len=%d data=%02x %02x %02x %02x / %02x %02x %02x %02x\n",
++          (UINT32)Hunt, RdStatus, BootPkt.Flags, BootPkt.Device, BootPkt.Length,
++          BootPkt.Data[0], BootPkt.Data[1], BootPkt.Data[2], BootPkt.Data[3],
++          BootPkt.Data[8], BootPkt.Data[9], BootPkt.Data[10], BootPkt.Data[11]));
++
++        if (EFI_ERROR (RdStatus)) {
++          if (RdStatus == EFI_NO_RESPONSE) {
++            break;   // queue empty -- marker not pending
++          }
++          continue;  // unframeable read; try the next packet
++        }
++
++        if (((BootPkt.Data[0] == SPIHID_BOOTED_A0) && (BootPkt.Data[1] == 0x80)) ||
++            ((BootPkt.Data[8] == SPIHID_BOOTED_A0) && (BootPkt.Data[9] == 0x80))) {
++          Matched = TRUE;
++          break;
++        }
++      }
++
++      if (Matched) {
++        DEBUG ((DEBUG_INFO, "GLASSPAIN SPI-HID Phase2: *** BOOT MARKER {a0 80} MATCHED (read[%u]) -- keyboard is alive! ***\n", (UINT32)Hunt));
++      } else {
++        DEBUG ((DEBUG_WARN, "GLASSPAIN SPI-HID Phase2: boot marker not seen in %u reads (non-fatal -- input reports are the real test)\n", (UINT32)Hunt));
++      }
++    }
++  }
++ #endif
++
++ #if SPIHID_ENABLE_PHASE3
++  //
++  // Phase 3: init handshake (device-info / iface-info / hid-desc), then poll ~60s for input
++  // reports. 15s could not fit Joseph's held-key sequence (5 keys x 2-3s holds + reaction
++  // time, x86 msg 114); 60s removes all timing fragility. He types when the target's own
++  // display shows the "TYPE ON" banner.
++  //
++  SpiHidInitAndPoll (&mSpiHid, 60000);
++ #endif
++
++ #if SPIHID_ENABLE_PHASE4
++  //
++  // Phase 4 (PRODUCTION): handshake, then install the keyboard -- SimpleTextIn(Ex) +
++  // DevicePath + ConIn variable + the 20ms decode timer. Non-blocking; boot continues
++  // immediately and bootmgr's ReadKeyStroke finds a real keyboard.
++  //
++  SpiHidHandshake (&mSpiHid);
++  SpiHidKeyboardInstall (&mSpiHid);
++ #endif
++#endif
++}
++
++EFI_STATUS
++EFIAPI
++AppleSpiHidDxeInitialize (
++  IN EFI_HANDLE        ImageHandle,
++  IN EFI_SYSTEM_TABLE  *SystemTable
++  )
++{
++  EFI_STATUS  Status;
++  EFI_EVENT   EndOfDxeEvent;
++
++  DEBUG ((DEBUG_INFO, "AppleSpiHidDxeInitialize started (Phase 0 ADT discovery)\n"));
++
++  ZeroMem (&mSpiHid, sizeof (mSpiHid));
++
++  //
++  // Defer to EndOfDxe so the ADT relocation HOB is up (AppleDTLib dt_get works) and the
++  // rest of the platform is settled -- same rationale as AppleUsbTypeCBringupDxe.
++  //
++  Status = gBS->CreateEventEx (
++                  EVT_NOTIFY_SIGNAL,
++                  TPL_CALLBACK,
++                  AppleSpiHidDxeCallback,
++                  NULL,
++                  &gEfiEndOfDxeEventGroupGuid,
++                  &EndOfDxeEvent
++                  );
++
++  return Status;
++}
+diff --git a/Silicon/Apple/AppleSiliconPkg/Drivers/AppleSpiHidDxe/AppleSpiHidDxe.inf b/Silicon/Apple/AppleSiliconPkg/Drivers/AppleSpiHidDxe/AppleSpiHidDxe.inf
+new file mode 100644
+index 0000000..bc8ad01
+--- /dev/null
++++ b/Silicon/Apple/AppleSiliconPkg/Drivers/AppleSpiHidDxe/AppleSpiHidDxe.inf
+@@ -0,0 +1,81 @@
++#
++#  Copyright (c) 2026, Glasspain / AppleWOA authors. All rights reserved.
++#
++#  Module Name:
++#    AppleSpiHidDxe.inf
++#
++#  Abstract:
++#    Apple SPI-HID internal keyboard/trackpad driver for Apple silicon (T6000 / j316s).
++#    Ported from the Asahi Linux spi-apple + spi-hid-apple drivers. Phase 0: register
++#    sanity probe (is the ps_spi3 power domain on?). Later phases add SPI transport, HID
++#    handshake, SimpleTextInputEx keyboard and AbsolutePointer trackpad.
++#
++#  Environment:
++#    UEFI Driver Execution Environment (DXE)
++#
++#  License:
++#    SPDX-License-Identifier: (BSD-2-Clause-Patent OR MIT) AND GPL-2.0+
++#    Register/protocol facts derived from the Asahi Linux drivers:
++#    Copyright (C) The Asahi Linux Contributors.
++#
++
++[Defines]
++  INF_VERSION                    = 0x0001000c
++  BASE_NAME                      = AppleSpiHidDxe
++  FILE_GUID                      = c4a8bb19-e86d-4cf6-8071-a3edad3e9736
++  MODULE_TYPE                    = DXE_DRIVER
++  VERSION_STRING                 = 1.0
++  ENTRY_POINT                    = AppleSpiHidDxeInitialize
++
++[Sources]
++  AppleSpiHidDxe.c
++  SpiController.c
++  Gpio.c
++  SpiHidTransport.c
++  Keyboard.c
++
++[Packages]
++  MdePkg/MdePkg.dec
++  MdeModulePkg/MdeModulePkg.dec
++  EmbeddedPkg/EmbeddedPkg.dec
++  ArmPkg/ArmPkg.dec
++  AppleSiliconPkg/AppleSiliconPkg.dec
++
++[LibraryClasses]
++  BaseLib
++  BaseMemoryLib
++  UefiLib
++  UefiBootServicesTableLib
++  DebugLib
++  PrintLib
++  MemoryAllocationLib
++  UefiDriverEntryPoint
++  IoLib
++  PcdLib
++  TimerLib
++  AppleDTLib
++  UefiBootManagerLib
++
++[Guids]
++  gEfiEndOfDxeEventGroupGuid
++
++[Protocols]
++  gEfiDevicePathProtocolGuid
++  gEfiSimpleTextInProtocolGuid
++  gEfiSimpleTextInputExProtocolGuid
++
++[Depex]
++  TRUE
++
++# GLASSPAIN: device-MMIO phases. All require ps_spi3 powered before boot (x86 host
++# pmgr-enable). Leave ALL commented for the fault-proof Phase 0 (ADT only).
++#   PHASE1 = SpiInit + register readback + software-CS toggle proof (register-level test).
++#   PHASE2 = spien reset pulse + poll data-ready + read the boot packet {a0 80 00 00}.
++#   PHASE3 = PHASE2 + init handshake + blocking input-report poll (test harness).
++#   PHASE4 = PRODUCTION keyboard: PHASE2 + handshake + SimpleTextIn(Ex)/ConIn + 20ms decode
++#            timer (non-blocking, ~1-2s of boot time total). This is the Windows-input build.
++[BuildOptions]
++#  *_*_*_CC_FLAGS = -DSPIHID_ENABLE_PHASE1=1
++#  *_*_*_CC_FLAGS = -DSPIHID_ENABLE_PHASE2=1
++#  *_*_*_CC_FLAGS = -DSPIHID_ENABLE_PHASE3=1
++  *_*_*_CC_FLAGS = -DSPIHID_ENABLE_PHASE4=1
+diff --git a/Silicon/Apple/AppleSiliconPkg/Drivers/AppleSpiHidDxe/Gpio.c b/Silicon/Apple/AppleSiliconPkg/Drivers/AppleSpiHidDxe/Gpio.c
+new file mode 100644
+index 0000000..a2c4475
+--- /dev/null
++++ b/Silicon/Apple/AppleSiliconPkg/Drivers/AppleSpiHidDxe/Gpio.c
+@@ -0,0 +1,73 @@
++/**
++ * Copyright (c) 2026, Glasspain / AppleWOA authors.
++ *
++ * Module Name:
++ *     Gpio.c
++ *
++ * Abstract:
++ *     Minimal direct-MMIO Apple pinctrl helper for the SPI-HID reset (spien) and
++ *     data-ready lines. We drive the per-pin register directly rather than through the
++ *     in-tree AppleEmbeddedGpioControllerDxe EMBEDDED_GPIO protocol, whose Set() ignores
++ *     the RMW mask and whose Get() returns the whole register instead of the DATA bit.
++ *
++ *     Apple pinctrl per-pin register: reg = base + pin*4.
++ *       bit0     = DATA (output value / input level)
++ *       bits[3:1]= MODE (1 = output)
++ *       bits[6:5]= PERIPHERAL function select
++ *
++ *     SAFETY: touches pinctrl MMIO (gpio0 @ 0x39B028000 / nub-gpio0 @ 0x2921F0000). Those
++ *     blocks are in the always-on domain, but we only call these once the SPI-HID device is
++ *     being brought up (Phase 2+), with the confirmed pin numbers from the live ADT.
++ *
++ * License:
++ *     SPDX-License-Identifier: (BSD-2-Clause-Patent OR MIT) AND GPL-2.0
++ *     GPIO register model per Asahi Linux (drivers/pinctrl/pinctrl-apple-gpio.c).
++*/
++
++#include <PiDxe.h>
++#include <Uefi.h>
++#include <Library/DebugLib.h>
++#include <Library/IoLib.h>
++
++#include "AppleSpiHid.h"
++
++//
++// Drive pin as an output at the given level. Read-modify-write so the PERIPHERAL and other
++// config bits are preserved; force MODE=output and set/clear the DATA bit.
++//
++VOID
++GpioSetOutput (
++  IN UINT64   Base,
++  IN UINT32   Pin,
++  IN BOOLEAN  High
++  )
++{
++  UINTN   Addr;
++  UINT32  Reg;
++
++  Addr = (UINTN)Base + (UINTN)Pin * 4;
++  Reg  = MmioRead32 (Addr);
++
++  Reg &= ~APPLE_GPIO_MODE_MASK;
++  Reg |=  APPLE_GPIO_MODE_OUT;
++
++  if (High) {
++    Reg |= APPLE_GPIO_DATA;
++  } else {
++    Reg &= ~APPLE_GPIO_DATA;
++  }
++
++  MmioWrite32 (Addr, Reg);
++}
++
++//
++// Read the DATA bit of a pin (input level or output readback).
++//
++BOOLEAN
++GpioGetData (
++  IN UINT64  Base,
++  IN UINT32  Pin
++  )
++{
++  return (BOOLEAN)((MmioRead32 ((UINTN)Base + (UINTN)Pin * 4) & APPLE_GPIO_DATA) != 0);
++}
+diff --git a/Silicon/Apple/AppleSiliconPkg/Drivers/AppleSpiHidDxe/Keyboard.c b/Silicon/Apple/AppleSiliconPkg/Drivers/AppleSpiHidDxe/Keyboard.c
+new file mode 100644
+index 0000000..6e2c154
+--- /dev/null
++++ b/Silicon/Apple/AppleSiliconPkg/Drivers/AppleSpiHidDxe/Keyboard.c
+@@ -0,0 +1,546 @@
++/**
++ * Copyright (c) 2026, Glasspain / AppleWOA authors.
++ *
++ * Module Name:
++ *     Keyboard.c
++ *
++ * Abstract:
++ *     Phase 4: turn the (host-validated, msg 122/123) Apple SPI-HID keyboard reports into
++ *     EFI console input. A periodic timer burst-drains the transport; dev=1 reports are
++ *     decoded via the confirmed format [id=0x01][mod][resv][k1..k6] (robust pattern scan,
++ *     framing can drift), translated with the confirmed standard-HID keymap, and queued as
++ *     EFI_KEY_DATA. EFI_SIMPLE_TEXT_INPUT(_EX)_PROTOCOL + a vendor DevicePath are installed
++ *     on a new handle; the path is also added to the ConIn variable so ConPlatform/
++ *     ConSplitter aggregate it into gST->ConIn -- which is exactly where the Windows Boot
++ *     Manager's ReadKeyStroke looked (and found nothing) at the recovery screen (msg 118).
++ *
++ * License:
++ *     SPDX-License-Identifier: (BSD-2-Clause-Patent OR MIT) AND GPL-2.0
++ *     Keymap confirmed live against the standard USB HID usage table (x86 msg 122).
++*/
++
++#include <PiDxe.h>
++#include <Uefi.h>
++#include <Library/BaseLib.h>
++#include <Library/BaseMemoryLib.h>
++#include <Library/DebugLib.h>
++#include <Library/MemoryAllocationLib.h>
++#include <Library/UefiBootServicesTableLib.h>
++#include <Library/UefiLib.h>
++#include <Library/UefiBootManagerLib.h>
++#include <Protocol/SimpleTextIn.h>
++#include <Protocol/SimpleTextInEx.h>
++#include <Protocol/DevicePath.h>
++
++#include "AppleSpiHid.h"
++
++#define KBD_RING_SIZE  32
++
++typedef struct {
++  EFI_SIMPLE_TEXT_INPUT_PROTOCOL     TextIn;
++  EFI_SIMPLE_TEXT_INPUT_EX_PROTOCOL  TextInEx;
++  EFI_HANDLE                         Handle;
++  APPLE_SPI_HID_DEV                  *Dev;
++  EFI_EVENT                          TimerEvent;
++  EFI_KEY_DATA                       Ring[KBD_RING_SIZE];
++  UINTN                              Head;      // dequeue index
++  UINTN                              Tail;      // enqueue index
++  UINT8                              LastKeys[6];  // previous report's keycodes (edge diff)
++  UINTN                              LastCount;    // count valid in LastKeys
++  UINT8                              Dev1Mod;      // modifier bitmap from dev=1 reports
++  UINT8                              Dev2Mod;      // modifier bitmap from the dev=2 channel
++  BOOLEAN                            CapsLock;     // toggled on usage 0x39
++} SPIHID_KBD;
++
++STATIC SPIHID_KBD  mKbd;
++
++//
++// Vendor device path: VenHw(<driver FILE_GUID>) so the console stack has a concrete path
++// to aggregate. GUID = this driver's FILE_GUID.
++//
++#pragma pack(1)
++typedef struct {
++  VENDOR_DEVICE_PATH        Vendor;
++  EFI_DEVICE_PATH_PROTOCOL  End;
++} KBD_DEV_PATH;
++#pragma pack()
++
++STATIC KBD_DEV_PATH  mKbdDevicePath = {
++  {
++    { HARDWARE_DEVICE_PATH, HW_VENDOR_DP, { (UINT8)sizeof (VENDOR_DEVICE_PATH), 0 } },
++    { 0xc4a8bb19, 0xe86d, 0x4cf6, { 0x80, 0x71, 0xa3, 0xed, 0xad, 0x3e, 0x97, 0x36 } }
++  },
++  { END_DEVICE_PATH_TYPE, END_ENTIRE_DEVICE_PATH_SUBTYPE, { (UINT8)sizeof (EFI_DEVICE_PATH_PROTOCOL), 0 } }
++};
++
++//
++// ---- ring (readers at <= TPL_NOTIFY; producer at TPL_NOTIFY -- guard with TPL raise) ----
++//
++
++STATIC
++BOOLEAN
++KbdRingEmpty (VOID)
++{
++  return (BOOLEAN)(mKbd.Head == mKbd.Tail);
++}
++
++STATIC
++VOID
++KbdEnqueue (
++  IN EFI_KEY_DATA  *Key
++  )
++{
++  UINTN  Next;
++
++  Next = (mKbd.Tail + 1) % KBD_RING_SIZE;
++  if (Next == mKbd.Head) {
++    return;   // full -- drop oldest-behavior would need reader sync; dropping newest is fine
++  }
++  CopyMem (&mKbd.Ring[mKbd.Tail], Key, sizeof (EFI_KEY_DATA));
++  mKbd.Tail = Next;
++}
++
++STATIC
++EFI_STATUS
++KbdDequeue (
++  OUT EFI_KEY_DATA  *Key
++  )
++{
++  EFI_TPL  OldTpl;
++
++  OldTpl = gBS->RaiseTPL (TPL_NOTIFY);
++  if (KbdRingEmpty ()) {
++    gBS->RestoreTPL (OldTpl);
++    return EFI_NOT_READY;
++  }
++  CopyMem (Key, &mKbd.Ring[mKbd.Head], sizeof (EFI_KEY_DATA));
++  mKbd.Head = (mKbd.Head + 1) % KBD_RING_SIZE;
++  gBS->RestoreTPL (OldTpl);
++  return EFI_SUCCESS;
++}
++
++//
++// ---- HID usage + modifier -> EFI_KEY_DATA (msg 123 table; base values live-confirmed) ----
++// Returns FALSE for unmapped usages (fn etc.).
++//
++STATIC
++BOOLEAN
++KbdTranslate (
++  IN  UINT8         Keycode,
++  IN  UINT8         Mod,
++  IN  BOOLEAN       Caps,
++  OUT EFI_KEY_DATA  *Key
++  )
++{
++  BOOLEAN            Shift;
++  CHAR16             Ch;
++  UINT16             Scan;
++  STATIC CONST CHAR8 *Num  = "1234567890";
++  STATIC CONST CHAR8 *NumS = "!@#$%^&*()";
++
++  Shift = (BOOLEAN)((Mod & 0x22) != 0);   // L(0x02) or R(0x20) shift
++  Ch    = 0;
++  Scan  = SCAN_NULL;
++
++  if ((Keycode >= 0x04) && (Keycode <= 0x1d)) {
++    BOOLEAN  Upper = (BOOLEAN)(Shift != Caps);   // shift XOR caps-lock
++
++    if (Mod & 0x11) {
++      // Ctrl+letter folds to the control character for plain SimpleTextIn readers.
++      Ch = (CHAR16)(Keycode - 0x04 + 1);
++    } else {
++      Ch = (CHAR16)((Upper ? L'A' : L'a') + (Keycode - 0x04));
++    }
++  } else if ((Keycode >= 0x1e) && (Keycode <= 0x27)) {
++    Ch = (CHAR16)(Shift ? NumS[Keycode - 0x1e] : Num[Keycode - 0x1e]);
++  } else if ((Keycode >= 0x3a) && (Keycode <= 0x45)) {
++    Scan = (UINT16)(SCAN_F1 + (Keycode - 0x3a));   // F1..F12
++  } else {
++    switch (Keycode) {
++      case 0x28: Ch = CHAR_CARRIAGE_RETURN; break;
++      case 0x29: Scan = SCAN_ESC; break;
++      case 0x2a: Ch = CHAR_BACKSPACE; break;
++      case 0x2b: Ch = CHAR_TAB; break;
++      case 0x2c: Ch = L' '; break;
++      case 0x2d: Ch = Shift ? L'_' : L'-'; break;
++      case 0x2e: Ch = Shift ? L'+' : L'='; break;
++      case 0x2f: Ch = Shift ? L'{' : L'['; break;
++      case 0x30: Ch = Shift ? L'}' : L']'; break;
++      case 0x31: Ch = Shift ? L'|' : L'\\'; break;
++      case 0x33: Ch = Shift ? L':' : L';'; break;
++      case 0x34: Ch = Shift ? L'"' : L'\''; break;
++      case 0x35: Ch = Shift ? L'~' : L'`'; break;
++      case 0x36: Ch = Shift ? L'<' : L','; break;
++      case 0x37: Ch = Shift ? L'>' : L'.'; break;
++      case 0x38: Ch = Shift ? L'?' : L'/'; break;
++      case 0x4f: Scan = SCAN_RIGHT; break;
++      case 0x50: Scan = SCAN_LEFT; break;
++      case 0x51: Scan = SCAN_DOWN; break;
++      case 0x52: Scan = SCAN_UP; break;
++      case 0x4a: Scan = SCAN_HOME; break;
++      case 0x4d: Scan = SCAN_END; break;
++      case 0x4b: Scan = SCAN_PAGE_UP; break;
++      case 0x4e: Scan = SCAN_PAGE_DOWN; break;
++      case 0x49: Scan = SCAN_INSERT; break;
++      case 0x4c: Scan = SCAN_DELETE; break;
++      default:   return FALSE;
++    }
++  }
++
++  ZeroMem (Key, sizeof (*Key));
++  Key->Key.UnicodeChar = Ch;
++  Key->Key.ScanCode    = Scan;
++
++  Key->KeyState.KeyShiftState = EFI_SHIFT_STATE_VALID;
++  if (Mod & 0x01) Key->KeyState.KeyShiftState |= EFI_LEFT_CONTROL_PRESSED;
++  if (Mod & 0x02) Key->KeyState.KeyShiftState |= EFI_LEFT_SHIFT_PRESSED;
++  if (Mod & 0x04) Key->KeyState.KeyShiftState |= EFI_LEFT_ALT_PRESSED;
++  if (Mod & 0x08) Key->KeyState.KeyShiftState |= EFI_LEFT_LOGO_PRESSED;
++  if (Mod & 0x10) Key->KeyState.KeyShiftState |= EFI_RIGHT_CONTROL_PRESSED;
++  if (Mod & 0x20) Key->KeyState.KeyShiftState |= EFI_RIGHT_SHIFT_PRESSED;
++  if (Mod & 0x40) Key->KeyState.KeyShiftState |= EFI_RIGHT_ALT_PRESSED;
++  if (Mod & 0x80) Key->KeyState.KeyShiftState |= EFI_RIGHT_LOGO_PRESSED;
++  Key->KeyState.KeyToggleState = EFI_TOGGLE_STATE_VALID | (Caps ? EFI_CAPS_LOCK_ACTIVE : 0);
++
++  return TRUE;
++}
++
++//
++// ---- the poll: burst-drain the transport, decode dev=1 keyboard reports ----
++// Report format (msg 122, live-confirmed): [id=0x01][mod][resv=0][k1..k6]; the framing can
++// drift +/- a few bytes run-to-run, so SCAN the message bytes for id-pattern 0x01 followed
++// by resv==0 at +2 and a plausible usage at +3. dev=2 packets carry a modifier bitmap right
++// after their 0x02 id byte.
++//
++STATIC
++VOID
++EFIAPI
++KbdTimerHandler (
++  IN EFI_EVENT  Event,
++  IN VOID       *Context
++  )
++{
++  SPIHID_TRANSFER_PACKET  Pkt;
++  EFI_STATUS              Status;
++  UINTN                   Burst;
++  UINTN                   Slot;
++  UINT8                   *Rpt;
++  UINT8                   Mod;
++  UINT8                   NewKeys[6];
++  UINTN                   NewCount;
++  UINTN                   J;
++  BOOLEAN                 Found;
++
++  //
++  // Heartbeat (x86 msg 125 Finding A): Phase 4 installed ConIn but produced 0 keys at bootmgr.
++  // Log once a second so the next boot's log answers WHY -- does the timer even fire post-EndOfDxe,
++  // is data-ready asserted, and is it reading dev=1 keyboard packets vs only the trackpad flood.
++  // Cheap (1 line/sec, not per-packet, so no TPL livelock).
++  //
++  STATIC UINTN  mTick = 0, mReads = 0, mDev1 = 0, mDev2 = 0, mFlood = 0, mOther = 0;
++
++  mTick++;
++
++  for (Burst = 0; Burst < 8; Burst++) {
++    if (!SpiHidDataReady (mKbd.Dev)) {
++      break;
++    }
++    Status = SpiHidReadPacket (mKbd.Dev, &Pkt);
++    if (EFI_ERROR (Status)) {
++      break;
++    }
++    mReads++;
++    if (Pkt.Device == 0x01)                                   { mDev1++; }
++    else if (Pkt.Device == 0x02)                             { mDev2++; }
++    else if ((Pkt.Device == 0x04) || (Pkt.Device == 0x08))  { mFlood++; }
++    else                                                     { mOther++; }
++
++    //
++    // SpiHidReadPacket already re-frames a drifted packet on its OUTER header, so Data[0] is
++    // the 8-byte inner message header [u0,u1,u2,seq,rsplen16,len16] and the HID report starts
++    // at Data[8]. Anchor here -- do NOT scan for a raw "01 xx 00" pattern, which false-matches
++    // the header when seq==0x00/0x01 (phantom keys). Verify the report shape at Data[8]:
++    // [id=deviceid][mod][resv=00][k1..k6].
++    //
++    Rpt = &Pkt.Data[8];
++
++    if (Pkt.Device == 0x02) {
++      //
++      // Modifier channel: the bitmap is the byte after the id in the report body. Track it
++      // SEPARATELY from dev=1 so a dev=1 report can never clear a held Shift/Ctrl.
++      //
++      if (Rpt[0] == 0x02) {
++        mKbd.Dev2Mod = Rpt[1];
++      }
++      continue;
++    }
++
++    if (Pkt.Device != 0x01) {
++      continue;   // flood/control -- not the keyboard
++    }
++
++    if ((Rpt[0] != 0x01) || (Rpt[2] != 0x00)) {
++      continue;   // not the expected keyboard report shape at the anchored offset
++    }
++
++    Mod          = Rpt[1];
++    mKbd.Dev1Mod = Mod;
++
++    //
++    // The 6-slot keycode array Rpt[3..8]. Emit a key-DOWN for every usage present now that was
++    // NOT in the previous report (all six slots, so chorded/rollover keys aren't dropped).
++    //
++    NewCount = 0;
++    for (Slot = 0; Slot < 6; Slot++) {
++      UINT8  Kc = Rpt[3 + Slot];
++
++      if ((Kc == 0) || (Kc > 0x65)) {
++        continue;
++      }
++      if (Kc < 4) {
++        continue;   // 0x01..0x03 are error/rollover markers, not keys
++      }
++
++      Found = FALSE;
++      for (J = 0; J < mKbd.LastCount; J++) {
++        if (mKbd.LastKeys[J] == Kc) {
++          Found = TRUE;
++          break;
++        }
++      }
++      if (!Found) {
++        EFI_KEY_DATA  Key;
++        UINT8         EffMod = (UINT8)(mKbd.Dev1Mod | mKbd.Dev2Mod);
++
++        if (Kc == 0x39) {
++          mKbd.CapsLock = (BOOLEAN)(!mKbd.CapsLock);   // Caps Lock toggles
++        }
++        if (KbdTranslate (Kc, EffMod, mKbd.CapsLock, &Key)) {
++          KbdEnqueue (&Key);
++          DEBUG ((DEBUG_INFO, "GLASSPAIN KBD: usage=0x%02x mod=0x%02x caps=%d -> ch=0x%04x scan=0x%04x\n",
++            Kc, EffMod, mKbd.CapsLock, Key.Key.UnicodeChar, Key.Key.ScanCode));
++        }
++      }
++      if (NewCount < 6) {
++        NewKeys[NewCount++] = Kc;
++      }
++    }
++
++    //
++    // Snapshot this report's keys as the new baseline for the next edge-diff.
++    //
++    for (J = 0; J < NewCount; J++) {
++      mKbd.LastKeys[J] = NewKeys[J];
++    }
++    mKbd.LastCount = NewCount;
++  }
++
++  //
++  // ~1s heartbeat: proves the timer fires at bootmgr time + shows what it sees.
++  //
++  if ((mTick % 50) == 0) {
++    DEBUG ((DEBUG_INFO,
++      "GLASSPAIN KBD tick n=%u drdy=%d reads/1s=%u dev1=%u dev2=%u flood=%u other=%u\n",
++      (UINT32)mTick, SpiHidDataReady (mKbd.Dev) ? 1 : 0,
++      (UINT32)mReads, (UINT32)mDev1, (UINT32)mDev2, (UINT32)mFlood, (UINT32)mOther));
++    mReads = 0; mDev1 = 0; mDev2 = 0; mFlood = 0; mOther = 0;
++  }
++}
++
++//
++// ---- SimpleTextIn / SimpleTextInEx ----
++//
++
++STATIC
++EFI_STATUS
++EFIAPI
++KbdReset (
++  IN EFI_SIMPLE_TEXT_INPUT_PROTOCOL  *This,
++  IN BOOLEAN                         ExtendedVerification
++  )
++{
++  EFI_TPL  OldTpl;
++
++  OldTpl = gBS->RaiseTPL (TPL_NOTIFY);
++  mKbd.Head      = 0;
++  mKbd.Tail      = 0;
++  mKbd.LastCount = 0;
++  mKbd.Dev1Mod   = 0;
++  mKbd.Dev2Mod   = 0;
++  gBS->RestoreTPL (OldTpl);
++  return EFI_SUCCESS;
++}
++
++STATIC
++EFI_STATUS
++EFIAPI
++KbdReadKeyStroke (
++  IN  EFI_SIMPLE_TEXT_INPUT_PROTOCOL  *This,
++  OUT EFI_INPUT_KEY                   *Key
++  )
++{
++  EFI_KEY_DATA  Data;
++  EFI_STATUS    Status;
++
++  if (Key == NULL) {
++    return EFI_INVALID_PARAMETER;
++  }
++  Status = KbdDequeue (&Data);
++  if (EFI_ERROR (Status)) {
++    return Status;
++  }
++  CopyMem (Key, &Data.Key, sizeof (EFI_INPUT_KEY));
++  return EFI_SUCCESS;
++}
++
++STATIC
++VOID
++EFIAPI
++KbdWaitForKey (
++  IN EFI_EVENT  Event,
++  IN VOID       *Context
++  )
++{
++  if (!KbdRingEmpty ()) {
++    gBS->SignalEvent (Event);
++  }
++}
++
++STATIC
++EFI_STATUS
++EFIAPI
++KbdResetEx (
++  IN EFI_SIMPLE_TEXT_INPUT_EX_PROTOCOL  *This,
++  IN BOOLEAN                            ExtendedVerification
++  )
++{
++  return KbdReset (&mKbd.TextIn, ExtendedVerification);
++}
++
++STATIC
++EFI_STATUS
++EFIAPI
++KbdReadKeyStrokeEx (
++  IN  EFI_SIMPLE_TEXT_INPUT_EX_PROTOCOL  *This,
++  OUT EFI_KEY_DATA                       *KeyData
++  )
++{
++  if (KeyData == NULL) {
++    return EFI_INVALID_PARAMETER;
++  }
++  return KbdDequeue (KeyData);
++}
++
++STATIC
++EFI_STATUS
++EFIAPI
++KbdSetState (
++  IN EFI_SIMPLE_TEXT_INPUT_EX_PROTOCOL  *This,
++  IN EFI_KEY_TOGGLE_STATE               *KeyToggleState
++  )
++{
++  if (KeyToggleState == NULL) {
++    return EFI_INVALID_PARAMETER;
++  }
++  return EFI_SUCCESS;   // no LEDs driven yet
++}
++
++STATIC
++EFI_STATUS
++EFIAPI
++KbdRegisterKeyNotify (
++  IN  EFI_SIMPLE_TEXT_INPUT_EX_PROTOCOL  *This,
++  IN  EFI_KEY_DATA                       *KeyData,
++  IN  EFI_KEY_NOTIFY_FUNCTION            KeyNotificationFunction,
++  OUT VOID                               **NotifyHandle
++  )
++{
++  if ((KeyData == NULL) || (KeyNotificationFunction == NULL) || (NotifyHandle == NULL)) {
++    return EFI_INVALID_PARAMETER;
++  }
++  //
++  // Minimal: accept the registration (hotkey notifies simply never fire). ConSplitter and
++  // BDS tolerate this; typing does not depend on it.
++  //
++  *NotifyHandle = (VOID *)&mKbd;
++  return EFI_SUCCESS;
++}
++
++STATIC
++EFI_STATUS
++EFIAPI
++KbdUnregisterKeyNotify (
++  IN EFI_SIMPLE_TEXT_INPUT_EX_PROTOCOL  *This,
++  IN VOID                               *NotificationHandle
++  )
++{
++  return EFI_SUCCESS;
++}
++
++//
++// Install everything: protocols + DevicePath on a fresh handle, ConIn variable entry, and
++// the 20ms poll timer. Called once at EndOfDxe after PowerOn + handshake.
++//
++EFI_STATUS
++SpiHidKeyboardInstall (
++  IN APPLE_SPI_HID_DEV  *Dev
++  )
++{
++  EFI_STATUS  Status;
++
++  ZeroMem (&mKbd, sizeof (mKbd));
++  mKbd.Dev = Dev;
++
++  mKbd.TextIn.Reset         = KbdReset;
++  mKbd.TextIn.ReadKeyStroke = KbdReadKeyStroke;
++
++  mKbd.TextInEx.Reset               = KbdResetEx;
++  mKbd.TextInEx.ReadKeyStrokeEx     = KbdReadKeyStrokeEx;
++  mKbd.TextInEx.SetState            = KbdSetState;
++  mKbd.TextInEx.RegisterKeyNotify   = KbdRegisterKeyNotify;
++  mKbd.TextInEx.UnregisterKeyNotify = KbdUnregisterKeyNotify;
++
++  Status = gBS->CreateEvent (EVT_NOTIFY_WAIT, TPL_NOTIFY, KbdWaitForKey, NULL, &mKbd.TextIn.WaitForKey);
++  if (EFI_ERROR (Status)) {
++    return Status;
++  }
++  Status = gBS->CreateEvent (EVT_NOTIFY_WAIT, TPL_NOTIFY, KbdWaitForKey, NULL, &mKbd.TextInEx.WaitForKeyEx);
++  if (EFI_ERROR (Status)) {
++    return Status;
++  }
++
++  mKbd.Handle = NULL;
++  Status = gBS->InstallMultipleProtocolInterfaces (
++                  &mKbd.Handle,
++                  &gEfiDevicePathProtocolGuid,          &mKbdDevicePath,
++                  &gEfiSimpleTextInProtocolGuid,        &mKbd.TextIn,
++                  &gEfiSimpleTextInputExProtocolGuid,   &mKbd.TextInEx,
++                  NULL
++                  );
++  if (EFI_ERROR (Status)) {
++    DEBUG ((DEBUG_ERROR, "GLASSPAIN KBD: protocol install failed: %r\n", Status));
++    return Status;
++  }
++
++  //
++  // Join the console: add our path to the ConIn variable so ConPlatform tags us and
++  // ConSplitter aggregates us into gST->ConIn (what bootmgr reads).
++  //
++  Status = EfiBootManagerUpdateConsoleVariable (ConIn, (EFI_DEVICE_PATH_PROTOCOL *)&mKbdDevicePath, NULL);
++  DEBUG ((DEBUG_INFO, "GLASSPAIN KBD: ConIn variable update -> %r\n", Status));
++
++  //
++  // 20ms poll.
++  //
++  Status = gBS->CreateEvent (EVT_TIMER | EVT_NOTIFY_SIGNAL, TPL_NOTIFY, KbdTimerHandler, NULL, &mKbd.TimerEvent);
++  if (EFI_ERROR (Status)) {
++    return Status;
++  }
++  Status = gBS->SetTimer (mKbd.TimerEvent, TimerPeriodic, EFI_TIMER_PERIOD_MILLISECONDS (20));
++  if (EFI_ERROR (Status)) {
++    return Status;
++  }
++
++  DEBUG ((DEBUG_INFO, "GLASSPAIN KBD: *** built-in keyboard installed as ConIn (handle %p) ***\n", mKbd.Handle));
++  return EFI_SUCCESS;
++}
+diff --git a/Silicon/Apple/AppleSiliconPkg/Drivers/AppleSpiHidDxe/SpiController.c b/Silicon/Apple/AppleSiliconPkg/Drivers/AppleSpiHidDxe/SpiController.c
+new file mode 100644
+index 0000000..7acd17d
+--- /dev/null
++++ b/Silicon/Apple/AppleSiliconPkg/Drivers/AppleSpiHidDxe/SpiController.c
+@@ -0,0 +1,266 @@
++/**
++ * Copyright (c) 2026, Glasspain / AppleWOA authors.
++ *
++ * Module Name:
++ *     SpiController.c
++ *
++ * Abstract:
++ *     Register-level transport for the Apple "apple,spi" controller, ported from the
++ *     Asahi Linux driver drivers/spi/spi-apple.c. Software chip-select, 8-bit words,
++ *     polled (the IF_XFER/IF_FIFO flag registers latch hardware status regardless of
++ *     the IE_* interrupt enables, so a purely polled UEFI driver needs no AIC/vGIC
++ *     wiring).
++ *
++ *     SAFETY: every function here touches the SPI controller's own MMIO and is only
++ *     fault-free once the ps_spi3 PMGR power domain is ON. Phase 0 never calls these;
++ *     Phase 1 calls them only after power is guaranteed (see AppleSpiHidDxe.c).
++ *
++ * License:
++ *     SPDX-License-Identifier: (BSD-2-Clause-Patent OR MIT) AND GPL-2.0
++ *     Register facts: Copyright (C) The Asahi Linux Contributors (spi-apple.c).
++*/
++
++#include <PiDxe.h>
++#include <Uefi.h>
++#include <Library/DebugLib.h>
++#include <Library/IoLib.h>
++#include <Library/TimerLib.h>
++
++#include "AppleSpiHid.h"
++
++#define APPLE_SPI_FIFOSTAT_LEVEL_TX(fs)  (((fs) >> APPLE_SPI_FIFOSTAT_LEVEL_TX_SHIFT) & 0xff)
++#define APPLE_SPI_FIFOSTAT_LEVEL_RX(fs)  (((fs) >> APPLE_SPI_FIFOSTAT_LEVEL_RX_SHIFT) & 0xff)
++
++VOID
++SpiDumpRegs (
++  IN UINT64        Base,
++  IN CONST CHAR8   *Tag
++  )
++{
++  DEBUG ((DEBUG_INFO,
++    "GLASSPAIN SPI-HID %a: CTRL=0x%08x CFG=0x%08x STATUS=0x%08x PIN=0x%08x "
++    "FIFOSTAT=0x%08x SHIFTCFG=0x%08x CLKDIV=0x%08x\n",
++    Tag,
++    MmioRead32 ((UINTN)Base + APPLE_SPI_CTRL),
++    MmioRead32 ((UINTN)Base + APPLE_SPI_CFG),
++    MmioRead32 ((UINTN)Base + APPLE_SPI_STATUS),
++    MmioRead32 ((UINTN)Base + APPLE_SPI_PIN),
++    MmioRead32 ((UINTN)Base + APPLE_SPI_FIFOSTAT),
++    MmioRead32 ((UINTN)Base + APPLE_SPI_SHIFTCFG),
++    MmioRead32 ((UINTN)Base + APPLE_SPI_CLKDIV)
++    ));
++}
++
++VOID
++SpiSetCs (
++  IN UINT64   Base,
++  IN BOOLEAN  Assert
++  )
++{
++  UINT32  Pin;
++
++  Pin = MmioRead32 ((UINTN)Base + APPLE_SPI_PIN);
++  if (Assert) {
++    //
++    // Assert = CS active = drive the line LOW = CLEAR the PIN.CS bit.
++    //
++    Pin &= ~APPLE_SPI_PIN_CS;
++  } else {
++    //
++    // Deassert = CS inactive = line HIGH = SET the PIN.CS bit.
++    //
++    Pin |= APPLE_SPI_PIN_CS;
++  }
++
++  MmioWrite32 ((UINTN)Base + APPLE_SPI_PIN, Pin);
++}
++
++VOID
++SpiInit (
++  IN UINT64  Base
++  )
++{
++  UINT32  PinCfg;
++  UINT32  ShiftCfg;
++  UINT32  ClkDiv;
++
++  //
++  // 1. CS inactive (drive PIN.CS = 1, line HIGH).
++  //
++  MmioWrite32 ((UINTN)Base + APPLE_SPI_PIN, APPLE_SPI_PIN_CS);
++
++  //
++  // 2. Use software chip-select, not HW auto-CS: clear SHIFTCFG.OVERRIDE_CS.
++  //    (Asahi disables HW-CS because it cannot hold CS low across the multi-transfer
++  //     HID exchange -- SW-CS is mandatory.)
++  //
++  ShiftCfg  = MmioRead32 ((UINTN)Base + APPLE_SPI_SHIFTCFG);
++  ShiftCfg &= ~APPLE_SPI_SHIFTCFG_OVERRIDE_CS;
++  MmioWrite32 ((UINTN)Base + APPLE_SPI_SHIFTCFG, ShiftCfg);
++
++  //
++  // 3. PINCFG: clear CS_IDLE_VAL, set KEEP_CS (verbatim from apple_spi_init).
++  //
++  PinCfg  = MmioRead32 ((UINTN)Base + APPLE_SPI_PINCFG);
++  PinCfg &= ~APPLE_SPI_PINCFG_CS_IDLE_VAL;
++  PinCfg |=  APPLE_SPI_PINCFG_KEEP_CS;
++  MmioWrite32 ((UINTN)Base + APPLE_SPI_PINCFG, PinCfg);
++
++  //
++  // 4. Reset both FIFOs. NB: apple_spi_init leaves CTRL = RX_RESET|TX_RESET set
++  //    (it does NOT clear it back to 0); transfer_one re-writes this then RUN.
++  //
++  MmioWrite32 ((UINTN)Base + APPLE_SPI_CTRL, APPLE_SPI_CTRL_RX_RESET | APPLE_SPI_CTRL_TX_RESET);
++
++  //
++  // 5. CFG: 8-bit words, FIFO threshold 8, MODE field = IRQ. MODE is irrelevant to
++  //    our polling (the IF_* flag regs latch regardless of IE_*), but we mirror the
++  //    source value. FIFO_THRESH_8B=0 and WORD_SIZE_8B=0, so this is just MODE_IRQ<<5.
++  //
++  MmioWrite32 ((UINTN)Base + APPLE_SPI_CFG,
++    ((UINT32)APPLE_SPI_CFG_FIFO_THRESH_8B << APPLE_SPI_CFG_FIFO_THRESH_SHIFT) |
++    ((UINT32)APPLE_SPI_CFG_MODE_IRQ       << APPLE_SPI_CFG_MODE_SHIFT)        |
++    ((UINT32)APPLE_SPI_CFG_WORD_SIZE_8B   << APPLE_SPI_CFG_WORD_SIZE_SHIFT));
++
++  //
++  // 6. We poll -- disable both interrupt-enable sets.
++  //
++  MmioWrite32 ((UINTN)Base + APPLE_SPI_IE_FIFO, 0);
++  MmioWrite32 ((UINTN)Base + APPLE_SPI_IE_XFER, 0);
++
++  //
++  // 7. No pre/post transfer delays.
++  //
++  MmioWrite32 ((UINTN)Base + APPLE_SPI_DELAY_PRE, 0);
++  MmioWrite32 ((UINTN)Base + APPLE_SPI_DELAY_POST, 0);
++
++  //
++  // Program the HID clock divider now (harmless here; per-transfer setup re-affirms it):
++  // CLKDIV = round_up(24MHz / 8MHz) = 3, clamped to APPLE_SPI_CLKDIV_MAX exactly as
++  // apple_spi_prep_transfer's min_t(u32, cr, APPLE_SPI_CLKDIV_MAX).
++  //
++  ClkDiv = (APPLE_SPI_HID_CLKREF_HZ + APPLE_SPI_HID_SPEED_HZ - 1) / APPLE_SPI_HID_SPEED_HZ;
++  if (ClkDiv > APPLE_SPI_CLKDIV_MAX) {
++    ClkDiv = APPLE_SPI_CLKDIV_MAX;
++  }
++  MmioWrite32 ((UINTN)Base + APPLE_SPI_CLKDIV, ClkDiv);
++}
++
++//
++// One polled full-duplex transfer of Len bytes inside a single software-CS-low window.
++// Ported from apple_spi_transfer_one, forced polled (the IF_* flag regs latch regardless of
++// the IE_* enables). 8-bit words => one FIFO entry per byte. TxBuf NULL => clock out zeros;
++// RxBuf NULL => discard MISO. Software chip-select per the x86 host result (gotcha #3):
++// SHIFTCFG.OVERRIDE_CS set + PIN=0 to assert (CS low); PIN=CS + clear OVERRIDE_CS to release.
++//
++EFI_STATUS
++SpiTransfer (
++  IN  UINT64        Base,
++  IN  CONST UINT8   *TxBuf,
++  OUT UINT8         *RxBuf,
++  IN  UINTN         Len
++  )
++{
++  UINTN   TxI;
++  UINTN   RxI;
++  UINTN   Spins;
++  UINT32  FifoStat;
++  UINT32  RxLvl;
++  UINT32  TxLvl;
++
++  if (Len == 0) {
++    return EFI_SUCCESS;
++  }
++
++  //
++  // Assert software chip-select: override HW-CS and drive the line low.
++  //
++  MmioOr32 ((UINTN)Base + APPLE_SPI_SHIFTCFG, APPLE_SPI_SHIFTCFG_OVERRIDE_CS);
++  MmioWrite32 ((UINTN)Base + APPLE_SPI_PIN, 0);   // CS low (KEEP_MOSI=0, CS=0)
++  MicroSecondDelay (APPLE_SPI_CS_SETUP_US);
++
++  //
++  // Reset FIFOs, clear latched flags, program the byte counts.
++  //
++  MmioWrite32 ((UINTN)Base + APPLE_SPI_CTRL, APPLE_SPI_CTRL_RX_RESET | APPLE_SPI_CTRL_TX_RESET);
++  MmioWrite32 ((UINTN)Base + APPLE_SPI_IF_XFER, 0xffffffff);
++  MmioWrite32 ((UINTN)Base + APPLE_SPI_IF_FIFO, 0xffffffff);
++  MmioWrite32 ((UINTN)Base + APPLE_SPI_TXCNT, (UINT32)Len);
++  MmioWrite32 ((UINTN)Base + APPLE_SPI_RXCNT, (UINT32)Len);
++
++  TxI = 0;
++  RxI = 0;
++
++  //
++  // Prime the TX FIFO before RUN.
++  //
++  FifoStat = MmioRead32 ((UINTN)Base + APPLE_SPI_FIFOSTAT);
++  TxLvl    = APPLE_SPI_FIFOSTAT_LEVEL_TX (FifoStat);
++  while ((TxI < Len) && (TxLvl < APPLE_SPI_FIFO_DEPTH)) {
++    MmioWrite32 ((UINTN)Base + APPLE_SPI_TXDATA, TxBuf ? TxBuf[TxI] : 0);
++    TxI++;
++    TxLvl++;
++  }
++
++  //
++  // Start clocking.
++  //
++  MmioWrite32 ((UINTN)Base + APPLE_SPI_CTRL, APPLE_SPI_CTRL_RUN);
++
++  //
++  // Pump: drain RX as it fills, refill TX as it drains, until all Len RX bytes are in.
++  // A no-progress iteration sleeps 10us and counts toward the timeout.
++  //
++  Spins = 0;
++  while (RxI < Len) {
++    BOOLEAN Progress = FALSE;
++
++    FifoStat = MmioRead32 ((UINTN)Base + APPLE_SPI_FIFOSTAT);
++    RxLvl    = APPLE_SPI_FIFOSTAT_LEVEL_RX (FifoStat);
++    TxLvl    = APPLE_SPI_FIFOSTAT_LEVEL_TX (FifoStat);
++
++    while ((RxLvl > 0) && (RxI < Len)) {
++      UINT8 Byte = (UINT8)(MmioRead32 ((UINTN)Base + APPLE_SPI_RXDATA) & 0xff);
++      if (RxBuf != NULL) {
++        RxBuf[RxI] = Byte;
++      }
++      RxI++;
++      RxLvl--;
++      Progress = TRUE;
++    }
++
++    while ((TxI < Len) && (TxLvl < APPLE_SPI_FIFO_DEPTH)) {
++      MmioWrite32 ((UINTN)Base + APPLE_SPI_TXDATA, TxBuf ? TxBuf[TxI] : 0);
++      TxI++;
++      TxLvl++;
++      Progress = TRUE;
++    }
++
++    if (!Progress) {
++      MicroSecondDelay (10);
++      Spins++;
++      if (Spins > (APPLE_SPI_TIMEOUT_US / 10)) {
++        MmioWrite32 ((UINTN)Base + APPLE_SPI_CTRL, 0);
++        MmioWrite32 ((UINTN)Base + APPLE_SPI_PIN, APPLE_SPI_PIN_CS);
++        MmioAnd32 ((UINTN)Base + APPLE_SPI_SHIFTCFG, ~APPLE_SPI_SHIFTCFG_OVERRIDE_CS);
++        DEBUG ((DEBUG_ERROR,
++          "GLASSPAIN SPI-HID: SpiTransfer TIMEOUT after %u/%u tx, %u/%u rx (FIFOSTAT=0x%08x)\n",
++          (UINT32)TxI, (UINT32)Len, (UINT32)RxI, (UINT32)Len, FifoStat));
++        return EFI_TIMEOUT;
++      }
++    } else {
++      Spins = 0;
++    }
++  }
++
++  //
++  // Stop and release CS (hold, deassert, inactive gap per the DT timing).
++  //
++  MmioWrite32 ((UINTN)Base + APPLE_SPI_CTRL, 0);
++  MicroSecondDelay (APPLE_SPI_CS_HOLD_US);
++  MmioWrite32 ((UINTN)Base + APPLE_SPI_PIN, APPLE_SPI_PIN_CS);   // CS high
++  MmioAnd32 ((UINTN)Base + APPLE_SPI_SHIFTCFG, ~APPLE_SPI_SHIFTCFG_OVERRIDE_CS);
++  MicroSecondDelay (APPLE_SPI_CS_INACTIVE_US);
++
++  return EFI_SUCCESS;
++}
+diff --git a/Silicon/Apple/AppleSiliconPkg/Drivers/AppleSpiHidDxe/SpiHidTransport.c b/Silicon/Apple/AppleSiliconPkg/Drivers/AppleSpiHidDxe/SpiHidTransport.c
+new file mode 100644
+index 0000000..ea41f40
+--- /dev/null
++++ b/Silicon/Apple/AppleSiliconPkg/Drivers/AppleSpiHidDxe/SpiHidTransport.c
+@@ -0,0 +1,543 @@
++/**
++ * Copyright (c) 2026, Glasspain / AppleWOA authors.
++ *
++ * Module Name:
++ *     SpiHidTransport.c
++ *
++ * Abstract:
++ *     The Apple SPI-HID packet layer: CRC-16/ARC, the spien reset pulse, packet read (with
++ *     a scan for the packet start), the request builder (write handshake), and the Phase 3
++ *     init-handshake + input-report poll. Ported from Asahi spi-hid-apple-core.c and
++ *     cross-checked against the x86 host-validated scripts (kbd-read2.py / kbd-full.py).
++ *
++ *     KEY host-validated facts baked in here:
++ *       - The transfer path uses iBoot's spi3 config (CLKDIV/PINCFG/CFG) + a per-transfer
++ *         FIFO reset -- it does NOT run apple_spi_init (running it rewrote PINCFG and broke
++ *         the read). SpiTransfer does the reset; we never call SpiInit on this path.
++ *       - A read clocks ~300 bytes and SCANS for the first non-zero byte as the packet start
++ *         (the turnaround length is not fixed).
++ *       - A request write is 16 dummy lead-in bytes + the 256-byte flags=0x40 packet.
++ *       - After the descriptor requests, the device sends input reports automatically (no
++ *         explicit enable); a keyboard input report is a single packet flags=0x20 device=1
++ *         with msg-header byte0 == 0x10.
++ *
++ * License:
++ *     SPDX-License-Identifier: (BSD-2-Clause-Patent OR MIT) AND GPL-2.0
++ *     Protocol facts: Copyright (C) The Asahi Linux Contributors.
++*/
++
++#include <PiDxe.h>
++#include <Uefi.h>
++#include <Library/DebugLib.h>
++#include <Library/BaseMemoryLib.h>
++#include <Library/TimerLib.h>
++
++#include "AppleSpiHid.h"
++
++//
++// CRC-16/ARC (poly 0xA001 reflected, init 0). Verified check("123456789")==0xBB3D.
++//
++UINT16
++Crc16Arc (
++  IN CONST UINT8  *Buf,
++  IN UINTN        Len
++  )
++{
++  UINT16  Crc;
++  UINTN   I;
++  UINTN   B;
++
++  Crc = 0x0000;
++  for (I = 0; I < Len; I++) {
++    Crc ^= Buf[I];
++    for (B = 0; B < 8; B++) {
++      Crc = (Crc & 1) ? (UINT16)((Crc >> 1) ^ 0xA001) : (UINT16)(Crc >> 1);
++    }
++  }
++  return Crc;
++}
++
++//
++// data-ready is nub pin 6, active-LOW: asserted when the pin reads 0.
++//
++BOOLEAN
++SpiHidDataReady (
++  IN APPLE_SPI_HID_DEV  *Dev
++  )
++{
++  if (Dev->PinctrlNubBase == 0) {
++    return FALSE;
++  }
++  return (BOOLEAN)(!GpioGetData (Dev->PinctrlNubBase, SPIHID_IRQ_GPIO_PIN));
++}
++
++//
++// Drive the spien reset/power-on pulse and wait for data-ready.
++// HIGH -> 5ms -> LOW -> 5ms -> HIGH -> 50ms, then poll data-ready (active-low) up to ~1s.
++//
++EFI_STATUS
++SpiHidPowerOn (
++  IN APPLE_SPI_HID_DEV  *Dev
++  )
++{
++  UINTN  I;
++
++  if (Dev->PinctrlApBase == 0) {
++    DEBUG ((DEBUG_ERROR, "GLASSPAIN SPI-HID: PowerOn: AP pinctrl base unknown, cannot drive spien\n"));
++    return EFI_NOT_READY;
++  }
++
++  DEBUG ((DEBUG_INFO, "GLASSPAIN SPI-HID: PowerOn: pulsing spien (gpio0 pin %d)\n", SPIHID_SPIEN_GPIO_PIN));
++
++  GpioSetOutput (Dev->PinctrlApBase, SPIHID_SPIEN_GPIO_PIN, TRUE);
++  MicroSecondDelay (5 * 1000);
++  GpioSetOutput (Dev->PinctrlApBase, SPIHID_SPIEN_GPIO_PIN, FALSE);
++  MicroSecondDelay (5 * 1000);
++  GpioSetOutput (Dev->PinctrlApBase, SPIHID_SPIEN_GPIO_PIN, TRUE);
++  MicroSecondDelay (50 * 1000);
++
++  if (Dev->PinctrlNubBase == 0) {
++    DEBUG ((DEBUG_WARN,
++      "GLASSPAIN SPI-HID: PowerOn: nub pinctrl base unknown, cannot poll data-ready; assuming booted\n"));
++    return EFI_SUCCESS;
++  }
++
++  for (I = 0; I < 1000; I++) {
++    if (SpiHidDataReady (Dev)) {
++      DEBUG ((DEBUG_INFO, "GLASSPAIN SPI-HID: PowerOn: data-ready ASSERTED after ~%u ms\n", (UINT32)I));
++      return EFI_SUCCESS;
++    }
++    MicroSecondDelay (1000);
++  }
++
++  DEBUG ((DEBUG_WARN, "GLASSPAIN SPI-HID: PowerOn: data-ready never asserted (1s timeout)\n"));
++  return EFI_TIMEOUT;
++}
++
++//
++// Read one packet: clock SPIHID_READ_WIRE_BYTES, scan for the first non-zero byte as the
++// packet start, CRC-check, and copy the 256-byte packet out. EFI_NO_RESPONSE if all zero.
++//
++EFI_STATUS
++SpiHidReadPacket (
++  IN  APPLE_SPI_HID_DEV       *Dev,
++  OUT SPIHID_TRANSFER_PACKET  *Packet
++  )
++{
++  UINT8       Wire[SPIHID_READ_WIRE_BYTES];
++  UINT8       *P;
++  UINTN       Start;
++  UINTN       I;
++  UINT16      Computed;
++  UINT16      Stored;
++  EFI_STATUS  Status;
++
++  Status = SpiTransfer (Dev->SpiBase, NULL, Wire, SPIHID_READ_WIRE_BYTES);
++  if (EFI_ERROR (Status)) {
++    return Status;
++  }
++
++  //
++  // Frame the packet. The empty-frame guard already skips the ~16-byte zero lead-in; the real
++  // device->host packet then starts at the first offset with a plausible header. We ANCHOR on
++  // HEADER SANITY -- a single-bit flags byte (0x02..0x80) and a payload length in [1..246] --
++  // rather than on CRC, because the input-report packets validate under neither CRC placement we
++  // know (x86 msg 110), and for a keyboard we need the keys, not CRC integrity. The header-sanity
++  // check also rejects the +/-1 mis-frames (whose "length" field reads bogus, e.g. the @18 frame
++  // had bytes[6:7]=0x0200=512 > 246). CRC is still a PREFERENCE: if some header-sane offset's CRC
++  // validates (e.g. the boot packet), take that; otherwise take the FIRST header-sane offset and
++  // log that its CRC did not validate.
++  //
++  Start = SPIHID_READ_WIRE_BYTES;   // best (CRC-valid) offset
++  {
++    CONST CHAR8  *Kind     = "none";
++    UINTN        Fallback  = SPIHID_READ_WIRE_BYTES;   // first header-sane offset
++    UINT16       Len;
++
++    for (I = 0; I + SPIHID_PACKET_SIZE <= SPIHID_READ_WIRE_BYTES; I++) {
++      P   = Wire + I;
++      Len = (UINT16)(P[6] | ((UINT16)P[7] << 8));
++
++      // Header sanity: single-bit flags in 0x02..0x80, payload length 1..246.
++      if (((P[0] & (UINT8)(P[0] - 1)) != 0) || (P[0] < 0x02) || (P[0] > 0x80) ||
++          (Len == 0) || (Len > (SPIHID_PACKET_SIZE - 10))) {
++        continue;
++      }
++
++      if (Fallback == SPIHID_READ_WIRE_BYTES) {
++        Fallback = I;   // first header-sane offset -- the packet, CRC or not
++      }
++
++      // Outer CRC at fixed 254 (preference).
++      Computed = Crc16Arc (P, SPIHID_PACKET_SIZE - 2);
++      Stored   = (UINT16)(P[SPIHID_PACKET_SIZE - 2] | ((UINT16)P[SPIHID_PACKET_SIZE - 1] << 8));
++      if (Computed == Stored) {
++        Start = I; Kind = "crc:outer@254";
++        break;
++      }
++
++      // Inner CRC at variable (8 + Len), kept inside the 256-byte frame (preference).
++      if ((UINTN)(8 + Len + 2) <= SPIHID_PACKET_SIZE) {
++        Computed = Crc16Arc (P, (UINTN)(8 + Len));
++        Stored   = (UINT16)(P[8 + Len] | ((UINT16)P[8 + Len + 1] << 8));
++        if (Computed == Stored) {
++          Start = I; Kind = "crc:inner@8+len";
++          break;
++        }
++      }
++    }
++
++    // No CRC-valid offset -- fall back to the first header-sane one (the input-report case).
++    if ((Start >= SPIHID_READ_WIRE_BYTES) && (Fallback < SPIHID_READ_WIRE_BYTES)) {
++      Start = Fallback;
++      Kind  = "hdr-only(no-crc)";
++    }
++
++    if (Start < SPIHID_READ_WIRE_BYTES) {
++      CopyMem (Packet, Wire + Start, SPIHID_PACKET_SIZE);
++      //
++      // DEBUG_VERBOSE only: this fires on EVERY read, and in the Phase 4 production keyboard
++      // SpiHidReadPacket runs inside a 20ms TPL_NOTIFY timer -- a ~90-char serial line per
++      // read (there are dozens per tick under the trackpad flood) can push the handler past
++      // its period and livelock lower TPLs. Keep it out of the hot path by default.
++      //
++      DEBUG ((DEBUG_VERBOSE,
++        "GLASSPAIN SPI-HID: ReadPacket framed @%u (%a) flags=0x%02x dev=0x%02x len=%d\n",
++        (UINT32)Start, Kind, Packet->Flags, Packet->Device, Packet->Length));
++      return EFI_SUCCESS;
++    }
++  }
++
++  //
++  // No CRC-valid frame. Distinguish "device drove nothing" (all zero) from "framing/data
++  // problem" (some non-zero bytes but no valid packet), and log the first non-zero region so
++  // a bad frame can be diagnosed.
++  //
++  Computed = 0;   // reuse as "first non-zero index"
++  for (I = 0; I < SPIHID_READ_WIRE_BYTES; I++) {
++    if (Wire[I] != 0) {
++      break;
++    }
++    Computed++;
++  }
++  if (Computed >= SPIHID_READ_WIRE_BYTES) {
++    return EFI_NO_RESPONSE;   // all zero
++  }
++
++  //
++  // REJECTED-frame wide dump (x86 msg 114 addendum B): a repeated packet was stuck at the
++  // queue head, rejected identically 5x because its length field parses as bogus -- and the
++  // old 8-byte dump was too short to identify it. Dump 32 in-bounds bytes from the first
++  // non-zero offset so whatever the reader refuses to consume is at least fully visible.
++  //
++  {
++    UINT8  Rej[32];
++    UINTN  Avail;
++
++    Avail = SPIHID_READ_WIRE_BYTES - (UINTN)Computed;
++    if (Avail > sizeof (Rej)) {
++      Avail = sizeof (Rej);
++    }
++    ZeroMem (Rej, sizeof (Rej));
++    CopyMem (Rej, Wire + Computed, Avail);
++
++    DEBUG ((DEBUG_WARN,
++      "GLASSPAIN SPI-HID: ReadPacket REJECTED; first non-zero @%u dump32= "
++      "%02x %02x %02x %02x %02x %02x %02x %02x  %02x %02x %02x %02x %02x %02x %02x %02x  "
++      "%02x %02x %02x %02x %02x %02x %02x %02x  %02x %02x %02x %02x %02x %02x %02x %02x\n",
++      (UINT32)Computed,
++      Rej[0],  Rej[1],  Rej[2],  Rej[3],  Rej[4],  Rej[5],  Rej[6],  Rej[7],
++      Rej[8],  Rej[9],  Rej[10], Rej[11], Rej[12], Rej[13], Rej[14], Rej[15],
++      Rej[16], Rej[17], Rej[18], Rej[19], Rej[20], Rej[21], Rej[22], Rej[23],
++      Rej[24], Rej[25], Rej[26], Rej[27], Rej[28], Rej[29], Rej[30], Rej[31]));
++  }
++  return EFI_CRC_ERROR;
++}
++
++//
++// Send a request message. Packet: flags=0x40, device, offset=0, remain=0, length=10, then a
++// 10-byte message = [U0,U1,U2, msgid, RspLen(2LE), 0,0] + msg-CRC(2LE). Prepend the 16-byte
++// write lead-in and clock 272 bytes. (Matches kbd-full.py request().)
++//
++EFI_STATUS
++SpiHidRequest (
++  IN APPLE_SPI_HID_DEV  *Dev,
++  IN UINT8              DeviceId,
++  IN UINT8              U0,
++  IN UINT8              U1,
++  IN UINT8              U2,
++  IN UINT16             RspLen
++  )
++{
++  UINT8   Wire[SPIHID_WIRE_BYTES];   // 16 lead-in + 256 packet
++  UINT8   *Pkt;
++  UINT8   Msg[10];
++  UINT16  MsgCrc;
++  UINT16  PktCrc;
++
++  ZeroMem (Wire, sizeof (Wire));
++  Pkt = Wire + SPIHID_LEADIN_BYTES;
++
++  //
++  // 8-byte message header + 2-byte message CRC.
++  //
++  Msg[0] = U0;
++  Msg[1] = U1;
++  Msg[2] = U2;
++  Msg[3] = Dev->MsgId;
++  Msg[4] = (UINT8)(RspLen & 0xff);
++  Msg[5] = (UINT8)((RspLen >> 8) & 0xff);
++  Msg[6] = 0;
++  Msg[7] = 0;
++  MsgCrc = Crc16Arc (Msg, 8);
++  Msg[8] = (UINT8)(MsgCrc & 0xff);
++  Msg[9] = (UINT8)((MsgCrc >> 8) & 0xff);
++  Dev->MsgId++;
++
++  //
++  // Packet header + payload.
++  //
++  Pkt[0] = SPIHID_WRITE_PACKET;   // 0x40
++  Pkt[1] = DeviceId;
++  Pkt[2] = 0; Pkt[3] = 0;         // offset
++  Pkt[4] = 0; Pkt[5] = 0;         // remain
++  Pkt[6] = 10; Pkt[7] = 0;        // length = 10 (message bytes)
++  CopyMem (Pkt + 8, Msg, sizeof (Msg));
++
++  PktCrc = Crc16Arc (Pkt, SPIHID_PACKET_SIZE - 2);
++  Pkt[SPIHID_PACKET_SIZE - 2] = (UINT8)(PktCrc & 0xff);
++  Pkt[SPIHID_PACKET_SIZE - 1] = (UINT8)((PktCrc >> 8) & 0xff);
++
++  //
++  // Lead-in (Wire[0..15]) is already zero. Clock the whole 272-byte write.
++  //
++  return SpiTransfer (Dev->SpiBase, Wire, NULL, SPIHID_WIRE_BYTES);
++}
++
++//
++// Wide 40-byte packet dump -- the full inner message for len<=40 packets, shared by the
++// handshake drain and the input poll.
++//
++STATIC
++VOID
++SpiHidDumpPkt (
++  IN CONST CHAR8             *Tag,
++  IN SPIHID_TRANSFER_PACKET  *Pkt
++  )
++{
++  DEBUG ((DEBUG_INFO,
++    "GLASSPAIN SPI-HID %a flags=0x%02x dev=0x%02x len=%d data= "
++    "%02x %02x %02x %02x %02x %02x %02x %02x  %02x %02x %02x %02x %02x %02x %02x %02x  "
++    "%02x %02x %02x %02x %02x %02x %02x %02x  %02x %02x %02x %02x %02x %02x %02x %02x  "
++    "%02x %02x %02x %02x %02x %02x %02x %02x\n",
++    Tag, Pkt->Flags, Pkt->Device, Pkt->Length,
++    Pkt->Data[0],  Pkt->Data[1],  Pkt->Data[2],  Pkt->Data[3],
++    Pkt->Data[4],  Pkt->Data[5],  Pkt->Data[6],  Pkt->Data[7],
++    Pkt->Data[8],  Pkt->Data[9],  Pkt->Data[10], Pkt->Data[11],
++    Pkt->Data[12], Pkt->Data[13], Pkt->Data[14], Pkt->Data[15],
++    Pkt->Data[16], Pkt->Data[17], Pkt->Data[18], Pkt->Data[19],
++    Pkt->Data[20], Pkt->Data[21], Pkt->Data[22], Pkt->Data[23],
++    Pkt->Data[24], Pkt->Data[25], Pkt->Data[26], Pkt->Data[27],
++    Pkt->Data[28], Pkt->Data[29], Pkt->Data[30], Pkt->Data[31],
++    Pkt->Data[32], Pkt->Data[33], Pkt->Data[34], Pkt->Data[35],
++    Pkt->Data[36], Pkt->Data[37], Pkt->Data[38], Pkt->Data[39]));
++}
++
++//
++// Drain response packets within TimeoutMs. FLOOD-AWARE (x86 msg 114 addendum 2): the
++// dev=0x04/0x08 streams drown the handshake responses, so MaxPackets counts only NON-flood
++// packets (which get the wide dump); flood packets are tallied and skipped, bounded by a
++// hard total-read cap so the drain always terminates.
++//
++VOID
++SpiHidDrain (
++  IN APPLE_SPI_HID_DEV  *Dev,
++  IN UINTN              TimeoutMs,
++  IN UINTN              MaxPackets,
++  IN CONST CHAR8        *Tag
++  )
++{
++  SPIHID_TRANSFER_PACKET  Pkt;
++  UINTN                   Got;
++  UINTN                   Flood;
++  UINTN                   TotalReads;
++  UINTN                   Elapsed;
++  EFI_STATUS              Status;
++
++  Got        = 0;
++  Flood      = 0;
++  TotalReads = 0;
++  Elapsed    = 0;
++  while ((Elapsed < TimeoutMs) && (Got < MaxPackets) && (TotalReads < 400)) {
++    if (SpiHidDataReady (Dev)) {
++      Status = SpiHidReadPacket (Dev, &Pkt);
++      TotalReads++;
++      if (!EFI_ERROR (Status)) {
++        if ((Pkt.Device == 0x04) || (Pkt.Device == 0x08)) {
++          Flood++;          // skip the streams; the response is what we're after
++          continue;
++        }
++        Got++;
++        SpiHidDumpPkt (Tag, &Pkt);
++      } else if (Status == EFI_NO_RESPONSE) {
++        MicroSecondDelay (1000);
++        Elapsed += 1;
++      } else {
++        MicroSecondDelay (2000);
++        Elapsed += 2;
++      }
++    } else {
++      MicroSecondDelay (1000);
++      Elapsed += 1;
++    }
++  }
++
++  DEBUG ((DEBUG_INFO, "GLASSPAIN SPI-HID %a: drain got %u non-flood (+%u flood skipped)\n",
++    Tag, (UINT32)Got, (UINT32)Flood));
++}
++
++//
++// The init handshake alone (device-info / iface-info / hid-desc). Per the host-validated
++// recipe (x86 msg 122): the PLAIN handshake advances the device -- do NOT do the 4-byte
++// status-read in the request's CS window (it JAMS requests).
++//
++VOID
++SpiHidHandshake (
++  IN APPLE_SPI_HID_DEV  *Dev
++  )
++{
++  UINTN  I;
++
++  DEBUG ((DEBUG_INFO, "GLASSPAIN SPI-HID: init handshake (device-info / iface-info / hid-desc)\n"));
++
++  SpiHidRequest (Dev, 0xd0, 0x20, 0x01, 0xd0, 0);
++  MicroSecondDelay (60 * 1000);
++  SpiHidDrain (Dev, 150, 8, "device-info");
++
++  for (I = 0; I <= 2; I++) {
++    SpiHidRequest (Dev, 0xd0, 0x20, 0x02, (UINT8)I, 512);
++    MicroSecondDelay (60 * 1000);
++    SpiHidDrain (Dev, 150, 8, "iface-info");
++  }
++
++  for (I = 1; I <= 2; I++) {
++    SpiHidRequest (Dev, 0xd0, 0x20, 0x10, (UINT8)I, 512);
++    MicroSecondDelay (60 * 1000);
++    SpiHidDrain (Dev, 400, 32, "hid-desc");
++  }
++}
++
++//
++// Phase 3: the init handshake, then poll for input reports for PollMs.
++//
++VOID
++SpiHidInitAndPoll (
++  IN APPLE_SPI_HID_DEV  *Dev,
++  IN UINTN              PollMs
++  )
++{
++  SPIHID_TRANSFER_PACKET  Pkt;
++  UINTN                   Elapsed;
++  UINTN                   Reports;
++  EFI_STATUS              Status;
++
++  DEBUG ((DEBUG_INFO, "GLASSPAIN SPI-HID Phase3: init handshake (device-info / iface-info / hid-desc)\n"));
++
++  SpiHidHandshake (Dev);
++
++  //
++  // Input reports now flow automatically. Poll data-ready and log keyboard/trackpad reports.
++  //
++  DEBUG ((DEBUG_INFO,
++    "GLASSPAIN SPI-HID Phase3: *** TYPE ON THE BUILT-IN KEYBOARD NOW -- polling %u ms ***\n",
++    (UINT32)PollMs));
++
++  //
++  // ISOLATION (x86 msg 112 + Joseph's ground truth): the trackpad/palm-sensor streams
++  // (dev=0x04 len=80, dev=0x08 len=72) flood continuously while hands rest on the palm
++  // rest, starving the keyboard's sparse event reports -- and a ~150-char DEBUG line per
++  // packet over the serial console is itself slow enough to let the device queue roll
++  // over. So: (a) drain in tight BURSTS while data-ready stays asserted (no idle delay
++  // between queued packets); (b) log the flood devices compactly (first few only, then
++  // tally); (c) log everything else WIDE -- Data[0..39] covers the whole len<=40 keyboard
++  // message, since the earlier 16-byte window may have cut the keycodes off.
++  //
++  Elapsed = 0;
++  Reports = 0;
++  {
++    UINTN  Flood04 = 0;
++    UINTN  Flood08 = 0;
++    UINTN  KeyCount = 0;
++
++    UINTN  CtrlWide = 0;
++
++    while (Elapsed < PollMs) {
++      UINTN  Burst;
++
++      Burst = 0;
++      while (SpiHidDataReady (Dev) && (Burst < 24)) {
++        Status = SpiHidReadPacket (Dev, &Pkt);
++        if (EFI_ERROR (Status)) {
++          break;
++        }
++        Burst++;
++        Reports++;
++
++        if (Pkt.Device == 0x08) {
++          //
++          // dev=0x08 payload confirmed CONSTANT (x86 msg 114 addendum A) -- idle/status
++          // stream, safe to squelch entirely. Tally only.
++          //
++          Flood08++;
++        } else if (Pkt.Device == 0x04) {
++          //
++          // dev=0x04 is AMBIGUOUS -- its payload VARIED during typing (04 88.., 04 08..,
++          // 04 00 01 44..), so it may carry key/touch events. Dump the FIRST 4 in full to
++          // classify it definitively, then tally.
++          //
++          Flood04++;
++          if (Flood04 <= 4) {
++            SpiHidDumpPkt ("P3 dev04", &Pkt);
++          }
++        } else if ((Pkt.Device == 0x01) || (Pkt.Device == 0x02)) {
++          //
++          // Keyboard candidates -- ALWAYS wide (rare + exactly what we're hunting).
++          //
++          KeyCount++;
++          SpiHidDumpPkt ("Phase3 KBD", &Pkt);
++        } else {
++          //
++          // Control / unknown: wide for the first 32, compact after (the flags=0x20 dev=0
++          // chatter got numerous in the long window -- keep serial cost bounded).
++          //
++          KeyCount++;
++          CtrlWide++;
++          if (CtrlWide <= 32) {
++            SpiHidDumpPkt ("Phase3 KEY?", &Pkt);
++          } else {
++            DEBUG ((DEBUG_INFO,
++              "GLASSPAIN SPI-HID P3 ctrl flags=0x%02x dev=0x%02x len=%d p=%02x %02x %02x %02x %02x %02x %02x %02x\n",
++              Pkt.Flags, Pkt.Device, Pkt.Length,
++              Pkt.Data[0], Pkt.Data[1], Pkt.Data[2], Pkt.Data[3],
++              Pkt.Data[4], Pkt.Data[5], Pkt.Data[6], Pkt.Data[7]));
++          }
++        }
++      }
++
++      //
++      // Bounded clock: an idle iteration sleeps 2ms; a burst iteration credits ~1ms per
++      // read (SpiTransfer's own pacing) so the loop always terminates near PollMs.
++      //
++      if (Burst == 0) {
++        MicroSecondDelay (2000);
++        Elapsed += 2;
++      } else {
++        Elapsed += Burst + 1;
++      }
++    }
++
++    DEBUG ((DEBUG_INFO,
++      "GLASSPAIN SPI-HID Phase3: poll done, %u pkts (kbd/ctrl=%u dev04=%u dev08=%u)\n",
++      (UINT32)Reports, (UINT32)KeyCount, (UINT32)Flood04, (UINT32)Flood08));
++  }
++}
+diff --git a/Silicon/Apple/AppleSiliconPkg/Library/AppleDTLib/AppleDTLib.c b/Silicon/Apple/AppleSiliconPkg/Library/AppleDTLib/AppleDTLib.c
+index 6497e61..7b7124c 100644
+--- a/Silicon/Apple/AppleSiliconPkg/Library/AppleDTLib/AppleDTLib.c
++++ b/Silicon/Apple/AppleSiliconPkg/Library/AppleDTLib/AppleDTLib.c
+@@ -369,10 +369,16 @@ uint32_t dt_node_u32(dt_node_t *node, const char *prop, uint32_t idx)
+ {
+     size_t len = 0;
+     uint32_t *val = dt_node_prop(node, prop, &len);
+-    if(len < (idx + 1) * sizeof(*val))
++    // GLASSPAIN: a missing/short prop returns val==NULL,len==0. Do NOT fall through
++    // to `return val[idx]` -- that is a NULL deref (RELEASE: data abort at FAR=0;
++    // DEBUG: the old ASSERT(FALSE) hangs the boot). dt_node_reg() legitimately probes
++    // a *parent* for "#address-cells"/"#size-cells" that can be absent (e.g. when a
++    // caller hands it a container/AOP node), so treat a missing prop as 0 and let the
++    // caller's own validation (e.g. `a_cells < 1`) reject it cleanly.
++    if(!val || len < (idx + 1) * sizeof(*val))
+     {
+         DEBUG((DEBUG_INFO, "DeviceTree u32 out of bounds: %a[%u]\n", prop, idx));
+-        ASSERT(FALSE);
++        return 0;
+     }
+     return val[idx];
+ }
+@@ -386,10 +392,12 @@ uint64_t dt_node_u64(dt_node_t *node, const char *prop, uint32_t idx)
+ {
+     size_t len = 0;
+     uint64_t *val = dt_node_prop(node, prop, &len);
+-    if(len < (idx + 1) * sizeof(*val))
++    // GLASSPAIN: see dt_node_u32 -- never deref a NULL/short prop; return 0 so callers
++    // reject via their own validation instead of a NULL-deref data abort.
++    if(!val || len < (idx + 1) * sizeof(*val))
+     {
+         DEBUG((DEBUG_INFO, "DeviceTree u64 out of bounds: %a[%u]\n", prop, idx));
+-        ASSERT(FALSE);
++        return 0;
+     }
+     return val[idx];
+ }
+diff --git a/Silicon/Apple/T600XFamilyPkg/Library/MemoryInitPeiLib/MemoryInitPeiLib.c b/Silicon/Apple/T600XFamilyPkg/Library/MemoryInitPeiLib/MemoryInitPeiLib.c
+index 3738448..4f7c563 100644
+--- a/Silicon/Apple/T600XFamilyPkg/Library/MemoryInitPeiLib/MemoryInitPeiLib.c
++++ b/Silicon/Apple/T600XFamilyPkg/Library/MemoryInitPeiLib/MemoryInitPeiLib.c
+@@ -28,12 +28,25 @@
+ //Device memory map configuration file for UEFI (this is to help with pagetable initialization)
+ #include <Library/T600XFamilyVirtualMemoryMapDefines.h>
+ 
+-#define MAX_VIRTUAL_MEMORY_MAP_DESCRIPTORS 39
++#define MAX_VIRTUAL_MEMORY_MAP_DESCRIPTORS 41
+ #define PREPI_SCRATCH_RESERVED_SIZE 0x02000000ULL
+ 
+ #define DDR_ATTRIBUTES_CACHED           ARM_MEMORY_REGION_ATTRIBUTE_WRITE_BACK
+ #define DDR_ATTRIBUTES_UNCACHED         ARM_MEMORY_REGION_ATTRIBUTE_UNCACHED_UNBUFFERED
+ 
++//
++// GLASSPAIN: low-RAM window for Windows. The guest's real DRAM is entirely at ~1TB
++// (phys_base 0x10000000000), so there is NO memory below 4GB -- but the Windows boot
++// loader (winload.efi) needs a <4GB physical load/pagetable arena. Without it winload's
++// in-RAM image lands in nonexistent memory and its checksum fails => 0xc0000221 =>
++// bootmgr shutdown (the NTASP bootloader->kernel wall). The m1n1 HV stage-2-aliases this
++// guest-phys IPA range to real stolen DRAM (VALID, WB); here we map it stage-1 and declare
++// it as conventional system memory so Windows' UEFI memory map advertises <4GB RAM.
++// base/size MUST match the HV's map_hw(0x0, <stolen_pa>, GLASSPAIN_LOWRAM_SIZE).
++//
++#define GLASSPAIN_LOWRAM_BASE  0x0000000000000000ULL
++#define GLASSPAIN_LOWRAM_SIZE  0x0000000080000000ULL   // 2 GB
++
+ VOID BuildMemoryTypeInformationHob(VOID);
+ 
+ VOID BuildVirtualMemoryMap(OUT ARM_MEMORY_REGION_DESCRIPTOR **VirtualMemoryMap);
+@@ -194,6 +207,32 @@ EFI_STATUS EFIAPI MemoryPeim(IN EFI_PHYSICAL_ADDRESS UefiMemoryBase, IN UINT64 U
+       );
+   }
+ 
++  //
++  // GLASSPAIN: declare the low-RAM window [0..2GB) as conventional system memory so the DXE
++  // GCD includes it and Windows' UEFI memory map advertises RAM below 4GB (the fix for the
++  // winload 0xc0000221 wall). The m1n1 HV must have stage-2-aliased this IPA to real DRAM
++  // BEFORE boot (see msg 128) -- otherwise the DXE core's first allocation here faults.
++  // ResourceAttributes here is the clean WB-cacheable/tested set (before the FD block reuses it).
++  //
++  BuildResourceDescriptorHob (
++    EFI_RESOURCE_SYSTEM_MEMORY,
++    ResourceAttributes,
++    GLASSPAIN_LOWRAM_BASE,
++    GLASSPAIN_LOWRAM_SIZE
++    );
++  //
++  // Reserve page 0 so the DXE allocator never hands out a NULL-valued pointer (a real buffer at
++  // address 0 would break every "if (p == NULL)" check). EfiBootServicesData => Windows reclaims
++  // it after ExitBootServices.
++  //
++  BuildMemoryAllocationHob (
++    GLASSPAIN_LOWRAM_BASE,
++    EFI_PAGE_SIZE,
++    EfiBootServicesData
++    );
++  DEBUG ((DEBUG_ERROR, "GLASSPAIN LOW-RAM: declared conventional [0x%lx..0x%lx) WB (HV must alias it)\n",
++    (UINT64)GLASSPAIN_LOWRAM_BASE, (UINT64)(GLASSPAIN_LOWRAM_BASE + GLASSPAIN_LOWRAM_SIZE)));
++
+   //
+   // Reserved the memory space occupied by the firmware volume
+   //
+@@ -522,6 +561,16 @@ VOID BuildVirtualMemoryMap(OUT ARM_MEMORY_REGION_DESCRIPTOR **VirtualMemoryMap)
+   VirtualMemoryTable[Index].Length         = PcdGet64(PcdSystemMemorySize);
+   VirtualMemoryTable[Index].Attributes     = CacheAttributes;
+ 
++  //
++  // GLASSPAIN low-RAM window (guest-phys <4GB) -- stage-1 map it WB cacheable so the CPU can
++  // reach the HV-aliased region. Same WB attributes as main DRAM => cache-coherent (this also
++  // rules out the attribute-mismatch class as a winload-corruption cause).
++  //
++  VirtualMemoryTable[++Index].PhysicalBase = GLASSPAIN_LOWRAM_BASE;
++  VirtualMemoryTable[Index].VirtualBase    = GLASSPAIN_LOWRAM_BASE;
++  VirtualMemoryTable[Index].Length         = GLASSPAIN_LOWRAM_SIZE;
++  VirtualMemoryTable[Index].Attributes     = CacheAttributes;
++
+ 
+   DEBUG ((
+     DEBUG_ERROR,
+diff --git a/build-gcc.sh b/build-gcc.sh
+new file mode 100755
+index 0000000..43c12c0
+--- /dev/null
++++ b/build-gcc.sh
+@@ -0,0 +1,36 @@
++#!/bin/sh
++# EXPERIMENT: build the Mu platform with the GCC5 AArch64 toolchain instead of
++# CLANGPDB, so we can use -mcmodel=large (impossible on the clang windows target,
++# which forces PIC). GCC's base flags carry -fno-pic, so large model is allowed.
++# Goal: kill the systemic >4GB pointer truncation at the codegen level.
++set -e
++
++PKG="${1:?platform pkg dir, e.g. MacBookPro2021Pkg}"
++TARGET="${2:-DEBUG}"
++VENV=.venv-linux
++
++cd /work
++
++# The image installs gcc-aarch64-linux-gnu at /usr/bin/aarch64-linux-gnu-gcc.
++# stuart's GCC toolchain plugin validates this as a FULL PATH prefix (os.path
++# existence check), NOT a PATH-relative name, so give it the absolute prefix.
++export GCC5_AARCH64_PREFIX=/usr/bin/aarch64-linux-gnu-
++
++if [ ! -d "$VENV" ]; then
++    python3 -m venv "$VENV"
++fi
++. "$VENV/bin/activate"
++pip install -q --upgrade -r pip-requirements.txt 'setuptools<81' >/dev/null 2>&1 || true
++
++# nasm extdep shim (same as CLANGPDB path)
++NASM_EXTDEP=MU_BASECORE/BaseTools/Bin/mu_nasm_extdep
++if [ ! -f "$NASM_EXTDEP/extdep_state.yaml" ]; then
++    mkdir -p "$NASM_EXTDEP/Linux-x86-64"
++    cp /usr/bin/nasm "$NASM_EXTDEP/Linux-x86-64/nasm"
++    echo "version: 20016.1.1" > "$NASM_EXTDEP/extdep_state.yaml"
++fi
++
++echo "### GCC5 toolchain, prefix=$GCC5_AARCH64_PREFIX, $(aarch64-linux-gnu-gcc --version | head -1)"
++stuart_setup  -c "Platform/$PKG/PlatformBuild.py" TOOL_CHAIN_TAG=GCC5 TARGET="$TARGET"
++stuart_update -c "Platform/$PKG/PlatformBuild.py" TOOL_CHAIN_TAG=GCC5 TARGET="$TARGET"
++stuart_build  -c "Platform/$PKG/PlatformBuild.py" TOOL_CHAIN_TAG=GCC5 TARGET="$TARGET"
+diff --git a/build.sh b/build.sh
+new file mode 100755
+index 0000000..e4c121f
+--- /dev/null
++++ b/build.sh
+@@ -0,0 +1,32 @@
++#!/bin/sh
++# Build an apple_silicon_platforms_mu platform inside the container.
++# Usage (inside container): ./build.sh <PlatformPkgDir> [TARGET]
++# e.g. ./build.sh MacStudio2022Pkg DEBUG
++set -e
++
++PKG="${1:?platform pkg dir, e.g. MacStudio2022Pkg}"
++TARGET="${2:-DEBUG}"
++VENV=.venv-linux
++
++cd /work
++
++if [ ! -d "$VENV" ]; then
++    python3 -m venv "$VENV"
++fi
++. "$VENV/bin/activate"
++pip install -q --upgrade -r pip-requirements.txt 'setuptools<81'
++
++# The mu_nasm NuGet fetch crashes (mono aborts under Rosetta emulation), so
++# provision the extdep by hand from the apt nasm: stuart's verify() only
++# needs the version in extdep_state.yaml to match and a host-named subdir
++# (Linux-x86-64) containing the tool for set_path/host_specific flags.
++NASM_EXTDEP=MU_BASECORE/BaseTools/Bin/mu_nasm_extdep
++if [ ! -f "$NASM_EXTDEP/extdep_state.yaml" ]; then
++    mkdir -p "$NASM_EXTDEP/Linux-x86-64"
++    cp /usr/bin/nasm "$NASM_EXTDEP/Linux-x86-64/nasm"
++    echo "version: 20016.1.1" > "$NASM_EXTDEP/extdep_state.yaml"
++fi
++
++stuart_setup  -c "Platform/$PKG/PlatformBuild.py" TOOL_CHAIN_TAG=CLANGPDB TARGET="$TARGET"
++stuart_update -c "Platform/$PKG/PlatformBuild.py" TOOL_CHAIN_TAG=CLANGPDB TARGET="$TARGET"
++stuart_build  -c "Platform/$PKG/PlatformBuild.py" TOOL_CHAIN_TAG=CLANGPDB TARGET="$TARGET"
+-- 
+2.50.1 (Apple Git-155)
+

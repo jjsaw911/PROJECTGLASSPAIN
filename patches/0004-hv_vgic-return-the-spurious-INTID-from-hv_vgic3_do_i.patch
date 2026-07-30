@@ -1,8 +1,8 @@
 From 9c025aa31ad19caa47e163b6490c452363923518 Mon Sep 17 00:00:00 2001
 From: jjsaw911 <67763726+jjsaw911@users.noreply.github.com>
 Date: Wed, 8 Jul 2026 15:24:29 -0500
-Subject: [PATCH 4/6] hv_vgic: return the spurious INTID from hv_vgic3_do_iar1
- when nothing is pending
+Subject: [PATCH 04/11] hv_vgic: return the spurious INTID from
+ hv_vgic3_do_iar1 when nothing is pending
 
 found_lr was a u8 initialized to -1 (i.e. 255), so the found_lr != -1
 check compared 255 against -1 and was always true. With no pending

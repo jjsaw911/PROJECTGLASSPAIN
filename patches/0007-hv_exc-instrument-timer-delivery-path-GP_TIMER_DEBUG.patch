@@ -1,7 +1,7 @@
 From 32898f11b24d4f7a8c9062330c4794a357f7ebab Mon Sep 17 00:00:00 2001
 From: Joseph Sawyer <joseph.sawyer@outlook.com>
 Date: Fri, 10 Jul 2026 18:00:14 -0500
-Subject: [PATCH 07/10] hv_exc: instrument timer-delivery path
+Subject: [PATCH 07/11] hv_exc: instrument timer-delivery path
  (GP_TIMER_DEBUG/GP_FORCE_TIMER)
 
 Run8: vGIC fully works on HW (7056 accesses, 0 faults, logo drawn), then the

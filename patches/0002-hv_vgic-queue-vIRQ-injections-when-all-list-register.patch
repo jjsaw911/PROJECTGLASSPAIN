@@ -1,7 +1,7 @@
-From f31e5208b7e466c2c2ad4adb65377b61be5c9c1b Mon Sep 17 00:00:00 2001
+From 8c466663e3ee3d521d67a53fd18dcf6401534888 Mon Sep 17 00:00:00 2001
 From: Joseph Sawyer <joseph.sawyer@outlook.com>
 Date: Wed, 8 Jul 2026 14:02:33 -0500
-Subject: [PATCH 2/2] hv_vgic: queue vIRQ injections when all list registers
+Subject: [PATCH 02/11] hv_vgic: queue vIRQ injections when all list registers
  are busy
 
 hv_vgic3_get_free_lr() returns -1 when ICH_ELRSR_EL2 reports no free
@@ -131,5 +131,5 @@ index 97130b4..a1294aa 100644
  
  void hv_vgic3_do_eoir1(u64 reg);
 -- 
-2.46.0.windows.1
+2.50.1 (Apple Git-155)
 

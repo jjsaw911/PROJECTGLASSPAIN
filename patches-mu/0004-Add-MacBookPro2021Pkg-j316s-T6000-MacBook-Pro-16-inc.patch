@@ -1,7 +1,7 @@
 From af86b7b5886c9cf6a405f9a4283185224e905765 Mon Sep 17 00:00:00 2001
 From: jjsaw911 <joseph.sawyer@outlook.com>
 Date: Wed, 8 Jul 2026 17:16:53 -0500
-Subject: [PATCH 4/8] Add MacBookPro2021Pkg (j316s/T6000, MacBook Pro 16-inch
+Subject: [PATCH 04/14] Add MacBookPro2021Pkg (j316s/T6000, MacBook Pro 16-inch
  2021)
 
 Platform package for the M1 Pro/Max MacBook Pro, derived from
